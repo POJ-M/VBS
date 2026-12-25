@@ -244,7 +244,7 @@ export function TeacherExportPage() {
     try {
       const html = type === 'students'
         ? buildStudentDetailsPDF(exportData)
-        : buildAttendanceTemplatePDF(exportData);
+        : buildAttendanceTemplatePDF({ ...exportData, students: exportData.attendanceStudents || exportData.students });
       generatePDF(html, type === 'students' ? 'student-details' : 'attendance-template');
     } catch (err) {
       toast.error('Export failed. Please try again.');
@@ -362,7 +362,7 @@ export function TeacherExportPage() {
                         <td>{s.totalDays}</td>
                         <td>
                           <span style={{ fontWeight: 700, color: s.percentage >= 80 ? 'var(--color-success)' : s.percentage >= 60 ? 'var(--color-warning)' : 'var(--color-danger)' }}>
-                            {s.percentage}%
+                            {s.totalDays ? s.percentage + '%' : 'N/A'}
                           </span>
                         </td>
                       </>

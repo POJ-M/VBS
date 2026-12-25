@@ -135,6 +135,7 @@ export const usersAPI = {
 
 // ─── Students ──────────────────────────────────────────────────────
 export const studentsAPI = {
+  restore: id => api.put(`/students/${id}/restore`),
   getAll: (params) => api.get('/students', { params }),
   getOne: (id) => api.get(`/students/${id}`),
   create: (data) => api.post('/students', data),
@@ -178,7 +179,8 @@ export const volunteersAPI = {
 // ─── Classes ───────────────────────────────────────────────────────
 export const classesAPI = {
   getAll: (params) => api.get('/classes', { params }),
-  getOne: (id) => api.get(`/classes/${id}`),
+  getOne: (id, params) => api.get(`/classes/${id}`, { params }),
+  restore: id => api.put(`/classes/${id}/restore`),
   create: (data) => api.post('/classes', data),
   update: (id, data) => api.put(`/classes/${id}`, data),
   delete: (id) => api.delete(`/classes/${id}`),
@@ -217,8 +219,8 @@ export const reportsAPI = {
   getFullYear: (params) => api.get('/reports/full-year', { params }),
   getClass: (classId, params) => api.get(`/reports/class/${classId}`, { params }),
   getStudent: (studentId) => api.get(`/reports/student/${studentId}`),
-  getTeacher: (teacherId) => api.get(`/reports/teacher/${teacherId}`),
-  getVolunteer: (volunteerId) => api.get(`/reports/volunteer/${volunteerId}`),
+  getTeacher: (teacherId, params) => api.get(`/reports/teacher/${teacherId}`, { params }),
+  getVolunteer: (volunteerId, params) => api.get(`/reports/volunteer/${volunteerId}`, { params }),
   // FIX: Added missing village and category report endpoints
   getVillageList: (params) => api.get('/reports/villages', { params }),
   getVillage: (params) => api.get('/reports/village', { params }),

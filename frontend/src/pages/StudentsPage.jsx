@@ -679,6 +679,7 @@ export default function StudentsPage() {
   const [filterGrade, setFilterGrade] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
   const [filterClass, setFilterClass] = useState('');
+  const [archived, setArchived] = useState(false);
   const [viewMode, setViewMode] = useState('list');
   const [showForm, setShowForm] = useState(false);
   const [editStudent, setEditStudent] = useState(null);
@@ -687,10 +688,10 @@ export default function StudentsPage() {
   const [selectedIds, setSelectedIds] = useState([]);
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['students', page, search, filterGrade, filterCategory, filterClass, vbsYear],
+    queryKey: ['students', archived, page, search, filterGrade, filterCategory, filterClass, vbsYear],
     queryFn: () => studentsAPI.getAll({
       page, limit: 50, search, grade: filterGrade,
-      category: filterCategory, classAssigned: filterClass, vbsYear,
+      category: filterCategory, classAssigned: filterClass, vbsYear, archived,
     }),
     select: d => d.data,
     keepPreviousData: true,
@@ -739,12 +740,22 @@ export default function StudentsPage() {
   });
   const { submit: handleUpdate, loading: updateLoading } = useMutationSubmit(updateMut);
 
+  const restoreMut = useMutation({
+    mutationFn: studentsAPI.restore,
+    onSuccess: () => {
+      qc.invalidateQueries();
+      toast.success('Restored. Assign a class to resume attendance.');
+    },
+    onError: err => toast.error(err.response?.data?.message || 'Restore failed'),
+  });
+
   const deleteMut = useMutation({
     mutationFn: id => studentsAPI.delete(id),
     onSuccess: () => {
       qc.invalidateQueries(['students']);
       qc.invalidateQueries(['all-students-allocation']);
-      toast.success('Student deleted');
+      setSelectedIds([]);
+      toast.success('Student archived');
     },
     onError: err => toast.error(err.response?.data?.message || 'Failed'),
   });
@@ -754,7 +765,7 @@ export default function StudentsPage() {
     onSuccess: () => {
       qc.invalidateQueries(['students']);
       qc.invalidateQueries(['all-students-allocation']);
-      toast.success(`${selectedIds.length} students deleted`);
+      toast.success(`${selectedIds.length} students archived`);
       setSelectedIds([]);
     },
   });
@@ -797,9 +808,9 @@ export default function StudentsPage() {
 
   const handleDelete = async s => {
     const ok = await confirm({
-      title: `Delete "${s.name}"?`,
-      message: 'This will permanently remove the student and cannot be undone.',
-      confirmLabel: 'Delete Student',
+      title: `Archive "${s.name}"?`,
+      message: 'Remove this student from the active roster and keep attendance history. Restoring requires a new class assignment.',
+      confirmLabel: 'Archive Student',
       type: 'danger',
     });
     if (ok) deleteMut.mutate(s._id);
@@ -807,9 +818,9 @@ export default function StudentsPage() {
 
   const handleBulkDeleteConfirm = async () => {
     const ok = await confirm({
-      title: `Delete ${selectedIds.length} Students?`,
-      message: 'All selected students will be permanently removed. This cannot be undone.',
-      confirmLabel: `Delete ${selectedIds.length} Students`,
+      title: `Archive ${selectedIds.length} Students?`,
+      message: 'Remove selected students from their classes and keep attendance history. Restored students need a new class assignment.',
+      confirmLabel: `Archive ${selectedIds.length} Students`,
       type: 'danger',
     });
     if (ok) handleBulkDelete(selectedIds);
@@ -828,11 +839,18 @@ export default function StudentsPage() {
       {ConfirmModal}
       <div className="page-header">
         <div>
-          <h1 className="page-title">Students</h1>
+          <h1 className="page-title">{archived ? 'Archived students' : 'Students'}</h1>
           <p className="page-subtitle">{total} students registered · VBS {vbsYear}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          {isAdmin && (
+          {isAdmin && <button className="btn btn-secondary btn-sm" onClick={() => {
+            setArchived(!archived);
+            setFilterClass('');
+            setViewMode('list');
+            setPage(1);
+            setSelectedIds([]);
+          }}>{archived ? 'Active students' : 'Archived students'}</button>}
+          {isAdmin && !archived && (
             <div style={{ display: 'flex', background: 'var(--color-bg)', borderRadius: 8, padding: 3, border: '1px solid var(--color-border)' }}>
               <button onClick={() => setViewMode('list')}
                 style={{ padding: '5px 12px', borderRadius: 6, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontSize: '0.78rem', fontWeight: 600, background: viewMode === 'list' ? 'white' : 'transparent', boxShadow: viewMode === 'list' ? 'var(--shadow-sm)' : 'none', transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -845,18 +863,18 @@ export default function StudentsPage() {
             </div>
           )}
 
-          {isAdmin && selectedIds.length > 0 && viewMode === 'list' && (
+          {isAdmin && !archived && selectedIds.length > 0 && viewMode === 'list' && (
             <>
               <button className="btn btn-secondary btn-sm" onClick={() => setBulkAllocateStudents(students.filter(s => selectedIds.includes(s._id)))}>
                 <UserCheck size={14} /> Assign to Class ({selectedIds.length})
               </button>
               <button className="btn btn-danger btn-sm" onClick={handleBulkDeleteConfirm} disabled={bulkDeleteLoading}>
-                <Trash2 size={14} /> Delete ({selectedIds.length})
+                <Trash2 size={14} /> Archive ({selectedIds.length})
               </button>
             </>
           )}
 
-          {!isReadOnly && (
+          {!isReadOnly && !archived && (
             <button className="btn btn-primary" onClick={() => { setEditStudent(null); setShowForm(true); }}>
               <Plus size={16} /> Add Student
             </button>
@@ -947,7 +965,7 @@ export default function StudentsPage() {
                   <table>
                     <thead>
                       <tr>
-                        {isAdmin && <th style={{ width: 36 }}><input type="checkbox" checked={selectedIds.length === students.length && students.length > 0} onChange={toggleAll} /></th>}
+                        {isAdmin && !archived && <th style={{ width: 36 }}><input type="checkbox" checked={selectedIds.length === students.length && students.length > 0} onChange={toggleAll} /></th>}
                         <th>Student ID</th>
                         <th>Name</th>
                         <th>Grade</th>
@@ -963,7 +981,7 @@ export default function StudentsPage() {
                       <AnimatePresence>
                         {students.map(s => (
                           <motion.tr key={s._id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} layout>
-                            {isAdmin && (
+                            {isAdmin && !archived && (
                               <td><input type="checkbox" checked={selectedIds.includes(s._id)} onChange={() => toggleSelect(s._id)} /></td>
                             )}
                             <td><span className="code">{s.studentId || '—'}</span></td>
@@ -984,7 +1002,7 @@ export default function StudentsPage() {
                               <td>
                                 {s.classAssigned?.name
                                   ? <span className="badge badge-navy">{s.classAssigned.name}</span>
-                                  : isAdmin
+                                  : isAdmin && !archived
                                     ? <button className="btn btn-ghost btn-sm" style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', padding: '2px 8px' }}
                                       onClick={() => setAllocateStudent(s)}>
                                       + Assign
@@ -997,18 +1015,22 @@ export default function StudentsPage() {
                             {!isReadOnly && (
                               <td>
                                 <div style={{ display: 'flex', gap: 4 }}>
-                                  {isAdmin && (
+                                  {isAdmin && archived && (
+                                    <button className="btn btn-secondary btn-sm" disabled={restoreMut.isPending}
+                                      onClick={() => restoreMut.mutate(s._id)}>Restore</button>
+                                  )}
+                                  {isAdmin && !archived && (
                                     <button className="btn btn-secondary btn-icon btn-sm" onClick={() => setAllocateStudent(s)} title="Assign class">
                                       <BookOpen size={13} />
                                     </button>
                                   )}
-                                  {isAdmin && (
+                                  {isAdmin && !archived && (
                                     <button className="btn btn-secondary btn-icon btn-sm" onClick={() => setEditStudent(s)} title="Edit">
                                       <Edit2 size={13} />
                                     </button>
                                   )}
-                                  {isAdmin && (
-                                    <button className="btn btn-ghost btn-icon btn-sm" onClick={() => handleDelete(s)} title="Delete" style={{ color: 'var(--color-danger)' }}>
+                                  {isAdmin && !archived && (
+                                    <button className="btn btn-ghost btn-icon btn-sm" onClick={() => handleDelete(s)} title="Archive" style={{ color: 'var(--color-danger)' }}>
                                       <Trash2 size={13} />
                                     </button>
                                   )}

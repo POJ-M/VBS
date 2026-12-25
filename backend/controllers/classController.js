@@ -1,3 +1,4 @@
+const { roster, invalid } = require('../services/enrollmentService');
 const Class = require('../models/Class');
 const Student = require('../models/Student');
 const Settings = require('../models/Settings');
@@ -6,6 +7,11 @@ const getClasses = async (req, res, next) => {
   try {
     const { year, category, search } = req.query;
     const filter = {};
+    if (req.user.role === 'admin' && req.query.archived === 'true') {
+      filter.archivedAt = { $ne: null };
+    } else if (!(['admin', 'viewer'].includes(req.user.role) && req.query.includeArchived === 'true')) {
+      filter.archivedAt = null;
+    }
     if (year) filter.year = Number(year);
     if (category) filter.category = category;
     if (search) filter.name = { $regex: search, $options: 'i' };
@@ -19,7 +25,7 @@ const getClasses = async (req, res, next) => {
     const classIds = classes.map(c => c._id);
 
     const studentCounts = await Student.aggregate([
-      { $match: { classAssigned: { $in: classIds } } },
+      { $match: { isActive: true, classAssigned: { $in: classIds } } },
       { $group: { _id: '$classAssigned', count: { $sum: 1 } } },
     ]);
 
@@ -40,7 +46,14 @@ const getClass = async (req, res, next) => {
     const cls = await Class.findById(req.params.id).populate('teacher', 'name contactNumber email');
     if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
 
-    const students = await Student.find({ classAssigned: cls._id }).sort({ studentId: 1 });
+    if (req.user.role === 'teacher') {
+      const { Teacher } = require('../models/TeacherVolunteer');
+      const assigned = await Teacher.exists({ user: req.user._id, classAssigned: cls._id });
+      if (!assigned) invalid('Choose your assigned class', 403);
+    }
+    const students = req.query.date
+      ? await roster(cls, req.query.date)
+      : await Student.find({ classAssigned: cls._id, isActive: true }).sort({ studentId: 1 });
     res.json({ success: true, data: { ...cls.toObject(), students, studentCount: students.length } });
   } catch (err) { next(err); }
 };
@@ -58,7 +71,9 @@ const createClass = async (req, res, next) => {
 
 const updateClass = async (req, res, next) => {
   try {
-    const cls = await Class.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })
+    const { name, category, capacity, description, teacher } = req.body;
+    const cls = await Class.findOneAndUpdate({ _id: req.params.id, archivedAt: null },
+      { name, category, capacity, description, teacher }, { new: true, runValidators: true })
       .populate('teacher', 'name');
     if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
     res.json({ success: true, message: 'Class updated', data: cls });
@@ -74,9 +89,21 @@ const deleteClass = async (req, res, next) => {
         message: `Cannot delete class. ${studentsInClass} students are still assigned.`,
       });
     }
-    const cls = await Class.findByIdAndDelete(req.params.id);
+    const cls = await Class.findOneAndUpdate({ _id: req.params.id, archivedAt: null },
+      { isActive: false, archivedAt: new Date(), archivedBy: req.user._id });
     if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
-    res.json({ success: true, message: 'Class deleted' });
+    res.json({ success: true, message: 'Class archived' });
+  } catch (err) { next(err); }
+};
+
+const restoreClass = async (req, res, next) => {
+  try {
+    const cls = await Class.findOneAndUpdate(
+      { _id: req.params.id, archivedAt: { $ne: null } },
+      { $set: { isActive: true }, $unset: { archivedAt: 1, archivedBy: 1 } }, { new: true }
+    );
+    if (!cls) invalid('Archived class not found', 404);
+    res.json({ success: true, data: cls });
   } catch (err) { next(err); }
 };
 
@@ -101,4 +128,4 @@ const getEligibleStudents = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-module.exports = { getClasses, getClass, createClass, updateClass, deleteClass, getEligibleStudents };
+module.exports = { getClasses, getClass, createClass, updateClass, deleteClass, restoreClass, getEligibleStudents };

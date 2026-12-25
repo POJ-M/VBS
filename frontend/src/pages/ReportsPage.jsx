@@ -4,7 +4,7 @@ import {
   FileText, Calendar, BookOpen, GraduationCap, Heart,
   MapPin, Users, Printer, ChevronDown, ChevronUp, Download
 } from 'lucide-react';
-import { reportsAPI, classesAPI, teachersAPI, volunteersAPI, studentsAPI, settingsAPI } from '../services/api';
+import { reportsAPI, classesAPI, teachersAPI, volunteersAPI, studentsAPI } from '../services/api';
 import { useActiveYear } from '../contexts/ActiveYearContext';
 import { LoadingPage, Alert, CategoryBadge } from '../components/common';
 import DateInput from '../components/Dateinput';
@@ -351,7 +351,7 @@ function DailyReport({ date, vbsYear, vbsStartDate, vbsEndDate }) {
 function ClassReport({ classId, vbsYear }) {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const { data: activeSettings } = useQuery({ queryKey: ['active-settings'], queryFn: () => settingsAPI.getActive().then(r => r.data?.data) });
+  const { activeYear: activeSettings } = useActiveYear();
 
   const { data, isLoading } = useQuery({
     queryKey: ['report-class', classId, startDate, endDate, vbsYear],
@@ -372,7 +372,7 @@ function ClassReport({ classId, vbsYear }) {
       { l: 'Teacher', v: data.class?.teacher?.name || 'Unassigned' },
     ]);
     const rows = (data.students || []).map(s =>
-      `<tr><td>${s.studentId || '—'}</td><td>${s.name}</td><td>${s.grade}</td><td>${s.gender}</td><td>${s.village || '—'}</td><td>${s.present}</td><td>${s.absent}</td><td>${s.rate}%</td></tr>`
+      `<tr><td>${s.studentId || '—'}</td><td>${s.name}</td><td>${s.grade}</td><td>${s.gender}</td><td>${s.village || '—'}</td><td>${s.present}</td><td>${s.absent}</td><td>${s.total ? s.rate + '%' : 'N/A'}</td></tr>`
     ).join('');
     printPage(`Class Report — ${data.class?.name}`, mkTable(['ID', 'Name', 'Grade', 'Gender', 'Village', 'Present', 'Absent', 'Rate'], rows), sum, vbsYear);
   };
@@ -428,7 +428,7 @@ function ClassReport({ classId, vbsYear }) {
                 <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>{s.contactNumber || '—'}</td>
                 <td><span style={{ color: '#16a34a', fontWeight: 700 }}>{s.present}</span></td>
                 <td><span style={{ color: '#dc2626', fontWeight: 700 }}>{s.absent}</span></td>
-                <td><RateBar rate={s.rate} /></td>
+                <td>{s.total ? <RateBar rate={s.rate} /> : 'N/A'}</td>
               </tr>
             ))}
           </tbody>
@@ -442,7 +442,7 @@ function ClassReport({ classId, vbsYear }) {
 function TeacherReport({ teacherId, vbsYear }) {
   const { data, isLoading } = useQuery({
     queryKey: ['report-teacher', teacherId, vbsYear],
-    queryFn: () => reportsAPI.getTeacher(teacherId),
+    queryFn: () => reportsAPI.getTeacher(teacherId, { vbsYear }),
     enabled: !!teacherId && !!vbsYear,
     select: d => d.data?.data,
   });
@@ -535,7 +535,7 @@ function StudentReport({ vbsYear }) {
 
   const { data: students } = useQuery({
     queryKey: ['students-search', search, vbsYear],
-    queryFn: () => studentsAPI.getAll({ search, limit: 20, vbsYear }),
+    queryFn: () => studentsAPI.getAll({ search, limit: 20, vbsYear, includeArchived: true }),
     select: d => d.data?.data || [],
     enabled: search.length >= 2 && !!vbsYear,
   });
@@ -557,7 +557,7 @@ function StudentReport({ vbsYear }) {
       { l: 'Category', v: student?.category },
       { l: 'Present', v: attendance?.present },
       { l: 'Absent', v: attendance?.absent },
-      { l: 'Rate', v: `${attendance?.rate ?? 0}%` },
+      { l: 'Rate', v: attendance?.total ? `${attendance.rate}%` : 'N/A' },
     ]);
 
     const profileSection = `
@@ -577,6 +577,7 @@ function StudentReport({ vbsYear }) {
     const historyRows = (attendance?.history || []).map((h, i) =>
       `<tr style="background:${i%2===0?'#f9fafb':'white'}">
         <td>${fmtDate(h.date)}</td>
+        <td>${(h.class?.name || '—').replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</td>
         <td><span style="padding:2px 8px;border-radius:4px;font-size:7.5pt;font-weight:700;background:${h.status==='present'?'#dcfce7':'#fee2e2'};color:${h.status==='present'?'#15803d':'#b91c1c'}">${h.status === 'present' ? '✓ Present' : '✗ Absent'}</span></td>
         <td>${h.isModified ? '<span style="color:#c2410c;font-weight:700">⚠ Modified</span>' : '<span style="color:#16a34a">✓ Original</span>'}</td>
       </tr>`
@@ -590,11 +591,11 @@ function StudentReport({ vbsYear }) {
           <tr><td>Days Present</td><td style="font-weight:700;color:#16a34a">${attendance?.present || 0}</td></tr>
           <tr><td>Days Absent</td><td style="font-weight:700;color:#dc2626">${attendance?.absent || 0}</td></tr>
           <tr><td>Total Days</td><td style="font-weight:700">${attendance?.total || 0}</td></tr>
-          <tr><td>Attendance Rate</td><td style="font-weight:800;color:${(attendance?.rate||0)>=80?'#16a34a':(attendance?.rate||0)>=60?'#d97706':'#dc2626'}">${attendance?.rate ?? 0}%</td></tr>
+          <tr><td>Attendance Rate</td><td style="font-weight:800;color:${(attendance?.rate||0)>=80?'#16a34a':(attendance?.rate||0)>=60?'#d97706':'#dc2626'}">${attendance?.total ? attendance.rate + '%' : 'N/A'}</td></tr>
         </tbody>
       </table>
       <div class="section-head">Day-by-Day History</div>
-      ${mkTable(['Date', 'Status', 'Record Type'], historyRows)}`;
+      ${mkTable(['Date', 'Class', 'Status', 'Record Type'], historyRows)}`;
 
     printPage(`Student Report — ${student?.name}`, body, sum, vbsYear);
   };
@@ -671,19 +672,20 @@ function StudentReport({ vbsYear }) {
         { label: 'Present', value: attendance?.present, color: '#16a34a' },
         { label: 'Absent', value: attendance?.absent, color: '#dc2626' },
         { label: 'Total Days', value: attendance?.total, color: '#3b82f6' },
-        { label: 'Rate', value: `${attendance?.rate ?? 0}%`, color: attendance?.rate >= 80 ? '#16a34a' : attendance?.rate >= 60 ? '#d97706' : '#dc2626' },
+        { label: 'Rate', value: attendance?.total ? `${attendance.rate}%` : 'N/A', color: attendance?.rate >= 80 ? '#16a34a' : attendance?.rate >= 60 ? '#d97706' : '#dc2626' },
       ]} />
 
       {/* History */}
       <SectionCard title="📅 Attendance History">
         <table>
-          <thead><tr><th>Date</th><th>Status</th><th>Record</th></tr></thead>
+          <thead><tr><th>Date</th><th>Class</th><th>Status</th><th>Record</th></tr></thead>
           <tbody>
             {(attendance?.history || []).length === 0
-              ? <tr><td colSpan={3} style={{ textAlign: 'center', padding: 20, color: 'var(--color-text-muted)' }}>No records.</td></tr>
+              ? <tr><td colSpan={4} style={{ textAlign: 'center', padding: 20, color: 'var(--color-text-muted)' }}>No records.</td></tr>
               : (attendance?.history || []).map((h, i) => (
                 <tr key={i}>
                   <td style={{ fontWeight: 600 }}>{fmtDate(h.date)}</td>
+                  <td>{h.class?.name || "—"}</td>
                   <td><span className={`badge ${h.status === 'present' ? 'badge-green' : 'badge-red'}`}>{h.status === 'present' ? '✓ Present' : '✗ Absent'}</span></td>
                   <td>{h.isModified ? <span className="badge badge-orange">Modified</span> : <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Original</span>}</td>
                 </tr>
@@ -820,7 +822,7 @@ function VillageReport({ vbsYear }) {
 function VolunteerReport({ volunteerId, vbsYear }) {
   const { data, isLoading } = useQuery({
     queryKey: ['report-volunteer', volunteerId, vbsYear],
-    queryFn: () => reportsAPI.getVolunteer(volunteerId),
+    queryFn: () => reportsAPI.getVolunteer(volunteerId, { vbsYear }),
     enabled: !!volunteerId && !!vbsYear,
     select: d => d.data?.data,
   });
@@ -991,15 +993,22 @@ const REPORT_TYPES = [
 ];
 
 export default function ReportsPage() {
+  const { vbsYear } = useActiveYear();
+  return <YearReports key={vbsYear} />;
+}
+
+function YearReports() {
   const { vbsYear, activeYear, allYears } = useActiveYear();
   const [activeReport, setActiveReport] = useState('daily');
-  const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [date, setDate] = useState(() => activeYear?.isActive
+    ? format(new Date(), 'yyyy-MM-dd')
+    : activeYear?.dates?.startDate?.slice(0, 10) || '');
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedTeacher, setSelectedTeacher] = useState('');
   const [selectedVol, setSelectedVol] = useState('');
 
-  const { data: activeSettings } = useQuery({ queryKey: ['active-settings'], queryFn: () => settingsAPI.getActive().then(r => r.data?.data) });
-  const { data: classes } = useQuery({ queryKey: ['classes', vbsYear], queryFn: () => classesAPI.getAll({ year: vbsYear }), select: d => d.data?.data || [], enabled: !!vbsYear });
+  const { activeYear: activeSettings } = useActiveYear();
+  const { data: classes } = useQuery({ queryKey: ['report-classes', vbsYear], queryFn: () => classesAPI.getAll({ year: vbsYear, includeArchived: true }), select: d => d.data?.data || [], enabled: !!vbsYear });
   const { data: teachers } = useQuery({ queryKey: ['teachers-list', vbsYear], queryFn: () => teachersAPI.getAll({ isActive: true }), select: d => d.data?.data || [], enabled: !!vbsYear });
   const { data: volunteers } = useQuery({ queryKey: ['vol-list', vbsYear], queryFn: () => volunteersAPI.getAll(), select: d => d.data?.data || [], enabled: !!vbsYear });
 
@@ -1066,7 +1075,7 @@ export default function ReportsPage() {
                 <label className="form-label">Class — VBS {vbsYear}</label>
                 <select className="form-select" style={{ width: 260 }} value={selectedClass} onChange={e => setSelectedClass(e.target.value)}>
                   <option value="">Choose a class…</option>
-                  {(classes || []).map(c => <option key={c._id} value={c._id}>{c.name} ({c.category})</option>)}
+                  {(classes || []).map(c => <option key={c._id} value={c._id}>{c.name} ({c.category}){c.archivedAt ? ' · Archived' : ''}</option>)}
                 </select>
               </div>
             )}

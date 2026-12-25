@@ -6,7 +6,7 @@ const { login, refresh, logout, changePassword, getMe } = require('../controller
 const { getUsers, createUser, updateUser, resetPassword, deleteUser } = require('../controllers/userController');
 const {
   getStudents, getStudent, createStudent, updateStudent, deleteStudent,
-  bulkDeleteStudents, bulkAllocate, getStagingStudents, approveStagedStudent,
+  restoreStudent, bulkDeleteStudents, bulkAllocate, getStagingStudents, approveStagedStudent,
   rejectStagedStudent, bulkApproveStagedStudents,
 } = require('../controllers/studentController');
 const {
@@ -15,7 +15,7 @@ const {
   getVolunteers, getVolunteer, createVolunteer, updateVolunteer, deleteVolunteer,
   getStagingVolunteers, approveStagedVolunteer, rejectStagedVolunteer, bulkApproveStagedVolunteers,
 } = require('../controllers/teacherVolunteerController');
-const { getClasses, getClass, createClass, updateClass, deleteClass, getEligibleStudents } = require('../controllers/classController');
+const { getClasses, getClass, createClass, updateClass, deleteClass, restoreClass, getEligibleStudents } = require('../controllers/classController');
 const {
   getStudentAttendance, submitStudentAttendance, modifyStudentAttendance,
   deleteStudentAttendance, getWindowStatus, getTodaySummary,
@@ -110,6 +110,7 @@ router.post('/students/staging/:id/approve', protect, adminOnly, mutationLimiter
 router.post('/students/staging/:id/reject', protect, adminOnly, mutationLimiter, rejectStagedStudent);
 router.get('/students/:id', protect, getStudent);
 router.put('/students/:id', protect, adminOnly, mutationLimiter, updateStudent);
+router.put('/students/:id/restore', protect, adminOnly, mutationLimiter, restoreStudent);
 router.delete('/students/:id', protect, adminOnly, mutationLimiter, deleteStudent);
 
 // ─── TEACHERS ──────────────────────────────────────────────────────
@@ -141,6 +142,7 @@ router.post('/classes', protect, adminOnly, mutationLimiter, createClass);
 router.get('/classes/:id', protect, getClass);
 router.get('/classes/:id/eligible-students', protect, adminOnly, getEligibleStudents);
 router.put('/classes/:id', protect, adminOnly, mutationLimiter, updateClass);
+router.put('/classes/:id/restore', protect, adminOnly, mutationLimiter, restoreClass);
 router.delete('/classes/:id', protect, adminOnly, mutationLimiter, deleteClass);
 
 // ─── ATTENDANCE ──────────────────────────────────────────────────────

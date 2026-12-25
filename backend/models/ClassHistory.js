@@ -1,14 +1,12 @@
-// backend/models/ClassHistory.js
-const classHistorySchema = new mongoose.Schema({
-  student:       { type: ObjectId, ref: 'Student', required: true },
-  fromClass:     { type: ObjectId, ref: 'Class' },   // null = first assignment
-  toClass:       { type: ObjectId, ref: 'Class' },   // null = unassigned
-  reassignedAt:  { type: Date, default: Date.now },
-  reassignedBy:  { type: ObjectId, ref: 'User' },
-  reason:        { type: String, trim: true },
-  effectiveDate: { type: Date, default: Date.now },  // which day the move takes effect
-}, { timestamps: true });
+const { Schema } = require('mongoose');
 
-classHistorySchema.index({ student: 1, reassignedAt: -1 });
-classHistorySchema.index({ fromClass: 1 });
-classHistorySchema.index({ toClass: 1 });
+// Embedded in the year-specific registration. The current class and its audit
+// entry change in a single document write. Same-day changes retain write order.
+module.exports = new Schema({
+  fromClass: { type: Schema.Types.ObjectId, ref: 'Class', default: null },
+  toClass: { type: Schema.Types.ObjectId, ref: 'Class', default: null },
+  effectiveDate: { type: Date, required: true },
+  reassignedAt: { type: Date, default: Date.now },
+  reassignedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  reason: { type: String, trim: true, maxlength: 300 },
+}, { _id: false });

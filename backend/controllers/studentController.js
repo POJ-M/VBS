@@ -1,3 +1,4 @@
+const { changeFor, destination, invalid } = require('../services/enrollmentService');
 const Student = require('../models/Student');
 const { StagingStudent } = require('../models/Staging');
 const Class = require('../models/Class');
@@ -72,7 +73,14 @@ const getStudents = async (req, res, next) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 50;
     const skip = (page - 1) * limit;
-    let filter = buildStudentFilter(req.query);
+    const filter = buildStudentFilter(req.query);
+    const canReport = ['admin', 'viewer'].includes(req.user.role);
+    if (req.user.role === 'admin' && req.query.archived === 'true') {
+      filter.isActive = false;
+      filter.archivedAt = { $ne: null };
+    } else if (!(canReport && req.query.includeArchived === 'true') && filter.isActive === undefined) {
+      filter.isActive = true;
+    }
 
     if (req.user.role === 'teacher') {
       const { Teacher } = require('../models/TeacherVolunteer');
@@ -133,6 +141,10 @@ const createStudent = async (req, res, next) => {
       return res.status(201).json({ success: true, message: 'Student submitted for admin approval', data: staged, staged: true });
     }
 
+    if (studentData.classAssigned) {
+      await destination(studentData.classAssigned, settings.year);
+      studentData.classHistory = [changeFor({}, studentData.classAssigned, req.user, 'Registered')];
+    }
     const studentId = await generateStudentId(studentData.grade, settings.year);
     const student = await Student.create({ ...studentData, studentId });
     res.status(201).json({ success: true, message: 'Student created successfully', data: student });
@@ -144,46 +156,83 @@ const updateStudent = async (req, res, next) => {
     const student = await Student.findById(req.params.id);
     if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
 
-    const updateData = buildStudentData(req.body);
-    delete updateData.studentId; // Student ID is immutable
-
-    const updated = await Student.findByIdAndUpdate(req.params.id, updateData, { new: true, runValidators: true })
-      .populate('classAssigned', 'name category');
+    if (!student.isActive) invalid('Restore the student before editing', 409);
+    // Partial edits (especially unassignment) must preserve contact and religion fields.
+    const updateData = buildStudentData({ ...student.toObject(), ...req.body });
+    const update = { $set: updateData };
+    if (req.body.classAssigned !== undefined) {
+      if (updateData.classAssigned) await destination(updateData.classAssigned, student.vbsYear);
+      const entry = changeFor(student, updateData.classAssigned, req.user, req.body.reason);
+      if (entry) update.$push = { classHistory: entry };
+    } else {
+      delete updateData.classAssigned;
+    }
+    const updated = await Student.findOneAndUpdate(
+      { _id: student._id, isActive: true, classAssigned: student.classAssigned, updatedAt: student.updatedAt },
+      update, { new: true, runValidators: true }
+    ).populate('classAssigned', 'name category');
+    if (!updated) invalid('Student changed. Refresh and retry.', 409);
     res.json({ success: true, message: 'Student updated', data: updated });
   } catch (err) { next(err); }
 };
 
+// Every registration and its enrollment log are updated together, including bulk edits.
+async function updateRegistrations(ids, user, classId, reason, archive = false) {
+  if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) invalid('Provide unique student IDs');
+  const students = await Student.find({ _id: { $in: ids }, isActive: true });
+  if (students.length !== ids.length) invalid('Some students are missing or archived', 409);
+  const cls = archive ? null : await destination(classId, students[0].vbsYear);
+  if (cls && students.some(s => s.vbsYear !== cls.year)) invalid('Cannot mix VBS years');
+  const writes = [];
+  for (const s of students) {
+    const target = cls?._id || null;
+    const entry = changeFor(s, target, user, reason);
+    if (!entry && !archive) continue;
+    const update = { $set: { classAssigned: target } };
+    if (archive) Object.assign(update.$set, { isActive: false, archivedAt: new Date(), archivedBy: user._id });
+    if (entry) update.$push = { classHistory: entry };
+    writes.push({ updateOne: {
+      filter: { _id: s._id, classAssigned: s.classAssigned, isActive: true, updatedAt: s.updatedAt },
+      update,
+    } });
+  }
+  if (writes.length) {
+    const result = await Student.bulkWrite(writes);
+    if (result.matchedCount !== writes.length) invalid('Some students changed. Refresh and review the selection.', 409);
+  }
+  return { cls, students };
+}
+
 const deleteStudent = async (req, res, next) => {
   try {
-    const student = await Student.findByIdAndDelete(req.params.id);
-    if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
-    res.json({ success: true, message: 'Student deleted' });
+    await updateRegistrations([req.params.id], req.user, null, 'Archived', true);
+    res.json({ success: true, message: 'Student archived' });
   } catch (err) { next(err); }
 };
 
 const bulkDeleteStudents = async (req, res, next) => {
   try {
-    const { ids } = req.body;
-    if (!ids?.length) return res.status(400).json({ success: false, message: 'No student IDs provided' });
-    const result = await Student.deleteMany({ _id: { $in: ids } });
-    res.json({ success: true, message: `${result.deletedCount} students deleted` });
+    const { students } = await updateRegistrations(req.body.ids, req.user, null, 'Archived', true);
+    res.json({ success: true, message: students.length + ' students archived' });
+  } catch (err) { next(err); }
+};
+
+const restoreStudent = async (req, res, next) => {
+  try {
+    const student = await Student.findOneAndUpdate(
+      { _id: req.params.id, isActive: false, archivedAt: { $ne: null } },
+      { $set: { isActive: true }, $unset: { archivedAt: 1, archivedBy: 1 } }, { new: true }
+    );
+    if (!student) invalid('Archived student not found', 404);
+    res.json({ success: true, message: 'Restored. Assign a class to resume attendance.', data: student });
   } catch (err) { next(err); }
 };
 
 const bulkAllocate = async (req, res, next) => {
   try {
     const { studentIds, classId } = req.body;
-    if (!studentIds?.length || !classId) {
-      return res.status(400).json({ success: false, message: 'Provide studentIds and classId' });
-    }
-
-    const cls = await Class.findById(classId);
-    if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
-
-    // Allow allocation even with grade mismatches — just warn about them
-    await Student.updateMany({ _id: { $in: studentIds } }, { classAssigned: classId });
-
-    const updatedStudents = await Student.find({ _id: { $in: studentIds } }).select('name grade');
+    if (!classId) invalid('Choose a class');
+    const { cls, students: updatedStudents } = await updateRegistrations(studentIds, req.user, classId, req.body.reason);
     const { CLASS_GRADE_RANGES } = Class;
     const allowedGrades = CLASS_GRADE_RANGES[cls.category];
     const mismatched = updatedStudents.filter(s => !allowedGrades.includes(s.grade));
@@ -323,6 +372,6 @@ const bulkApproveStagedStudents = async (req, res, next) => {
 
 module.exports = {
   getStudents, getStudent, createStudent, updateStudent, deleteStudent,
-  bulkDeleteStudents, bulkAllocate,
+  restoreStudent, bulkDeleteStudents, bulkAllocate,
   getStagingStudents, approveStagedStudent, rejectStagedStudent, bulkApproveStagedStudents,
 };

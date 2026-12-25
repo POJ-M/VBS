@@ -188,7 +188,7 @@ const headHtml = (title) => `
                 <td>${s.grade}</td>
                 ${dayCells}
                 <td style="text-align:center;font-weight:700">${s.totalPresent}</td>
-                <td style="text-align:center" class="${rClass}">${s.percentage}%</td>
+                <td style="text-align:center" class="${rClass}">${s.totalDays ? s.percentage + '%' : 'N/A'}</td>
               </tr>`;
             }).join('')}
             <tr style="background:#e8edf6;font-weight:700">
@@ -514,7 +514,7 @@ export function FullYearReport({ vbsYear, allYears }) {
                                   <td style={{ fontSize: '0.82rem', color: '#6b7280' }}>{s.grade}</td>
                                   <td style={{ textAlign: 'center', color: '#16a34a', fontWeight: 700 }}>{s.totalPresent}</td>
                                   <td style={{ textAlign: 'center', color: '#6b7280' }}>{s.totalDays}</td>
-                                  <td><RateBar rate={s.percentage} /></td>
+                                  <td>{s.totalDays ? <RateBar rate={s.percentage} /> : 'N/A'}</td>
                                 </tr>
                               ))}
                             </tbody>
