@@ -1,3 +1,6 @@
+const { pick } = require('../middleware/validate');
+const publicFields = 'year vbsTitle vbsVerseRef vbsVerse tagline theme dates dailyThemes previousYearPhotos youtubeVideos registrationEnabled registrationMessage isActive';
+const settingsFields = publicFields + ' timeWindow lowAttendanceThreshold';
 const Settings = require('../models/Settings');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
@@ -13,21 +16,21 @@ const getSettings = async (req, res, next) => {
 
 const getActiveSettings = async (req, res, next) => {
   try {
-    const settings = await Settings.findOne({ isActive: true });
+    const settings = await Settings.findOne({ isActive: true }).select(publicFields);
     res.json({ success: true, data: settings });
   } catch (err) { next(err); }
 };
 
 const createSettings = async (req, res, next) => {
   try {
-    const settings = await Settings.create(req.body);
+    const settings = await Settings.create(pick(req.body, settingsFields));
     res.status(201).json({ success: true, message: 'VBS year created', data: settings });
   } catch (err) { next(err); }
 };
 
 const updateSettings = async (req, res, next) => {
   try {
-    const settings = await Settings.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+    const settings = await Settings.findByIdAndUpdate(req.params.id, pick(req.body, settingsFields), { new: true, runValidators: true });
     if (!settings) return res.status(404).json({ success: false, message: 'Settings not found' });
     res.json({ success: true, message: 'Settings updated', data: settings });
   } catch (err) { next(err); }

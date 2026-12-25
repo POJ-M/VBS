@@ -1,3 +1,4 @@
+import { writePrintDocument } from '../services/printDocument';
 // FullYearReport.jsx  — drop-in replacement for the FullYearReport function in ReportsPage.jsx
 // Place this as a named export and import it into ReportsPage.jsx
 
@@ -390,8 +391,7 @@ export function FullYearReport({ vbsYear, allYears }) {
     try {
       const html = buildFullYearPDF(data, sections);
       const win = window.open('', '_blank');
-      win.document.write(html);
-      win.document.close();
+      writePrintDocument(win, html);
       setTimeout(() => { win.focus(); win.print(); setGenerating(false); }, 600);
     } catch (e) {
       console.error(e);

@@ -71,7 +71,7 @@ export const ActiveYearProvider = ({ children }) => {
     // FIX 1: Keep loading=true while auth is still resolving
     if (authLoading) return;
 
-    if (!user) {
+    if (!user || user.mustChangePassword) {
       setActiveYearState(null);
       setAllYears([]);
       setLoading(false);

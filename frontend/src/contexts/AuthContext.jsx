@@ -1,15 +1,14 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { authAPI } from '../services/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { authAPI, endSession, rememberSession, restoreSession } from '../services/api';
 import toast from 'react-hot-toast';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser]         = useState(null);
   const [loading, setLoading]   = useState(true);
-  // freshLogin: true only when the user explicitly called login().
-  // false on page-refresh token restore — prevents mustChangePassword
-  // redirect from firing on every page load.
   const [freshLogin, setFreshLogin] = useState(false);
 
   // Use a ref to track mount state and avoid setState after unmount
@@ -20,22 +19,13 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const initAuth = useCallback(async () => {
-    const token = localStorage.getItem('accessToken');
-    if (!token) {
-      if (mountedRef.current) setLoading(false);
-      return;
-    }
     try {
+      const token = await restoreSession();
+      if (!token) return;
       const { data } = await authAPI.me();
-      if (mountedRef.current) {
-        // Token restore: set user but do NOT set freshLogin.
-        // This ensures mustChangePassword redirect only fires after
-        // an explicit login() call, not on every page refresh.
-        setUser(data.data);
-      }
-    } catch {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
+      if (mountedRef.current) setUser(data.data);
+    } catch (err) {
+      if (err.response?.status === 401) endSession();
     } finally {
       if (mountedRef.current) setLoading(false);
     }
@@ -48,25 +38,27 @@ export const AuthProvider = ({ children }) => {
 
   const login = useCallback(async (userID, password) => {
     const { data } = await authAPI.login({ userID, password });
-    localStorage.setItem('accessToken', data.data.accessToken);
-    localStorage.setItem('refreshToken', data.data.refreshToken);
+    queryClient.clear();
+    rememberSession(data.data.accessToken);
     const loggedInUser = data.data.user;
     setUser(loggedInUser);
     setFreshLogin(true); // Mark as explicit login — enables redirect logic
     return loggedInUser;
-  }, []);
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     try {
-      const refreshToken = localStorage.getItem('refreshToken');
-      await authAPI.logout(refreshToken);
-    } catch { /* ignore logout API errors */ }
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    setUser(null);
-    setFreshLogin(false);
-    toast.success('Logged out successfully');
-  }, []);
+      await authAPI.logout();
+      toast.success('Logged out successfully');
+    } catch {
+      toast.error('Signed out locally. Server logout could not be confirmed.');
+    } finally {
+      endSession();
+      queryClient.clear();
+      setUser(null);
+      setFreshLogin(false);
+    }
+  }, [queryClient]);
 
   // Called after password change redirect to clear the flag
   const clearMustChangePassword = useCallback(() => {

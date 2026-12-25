@@ -1,3 +1,4 @@
+import { endSession } from '../services/api';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -476,7 +477,7 @@ export function SettingsPage() {
 
   const changePwMut = useMutation({
     mutationFn: data => authAPI.changePassword(data),
-    onSuccess: () => { toast.success('Password changed. Please login again.'); localStorage.clear(); window.location.href = '/login'; },
+    onSuccess: () => { toast.success('Password changed. Please login again.'); endSession(); window.location.href = '/login'; },
     onError: err => toast.error(err.response?.data?.message || 'Failed'),
   });
   const { submit: handleChangePw, loading: pwLoading } = useMutationSubmit(changePwMut);

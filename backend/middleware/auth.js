@@ -13,14 +13,15 @@ if (process.env.JWT_SECRET.length < 32 || process.env.JWT_REFRESH_SECRET.length 
 }
 
 // ─── Generate Tokens ───────────────────────────────────────────────
-const generateTokens = (userId) => {
+const generateTokens = (userId, sid, version = 0) => {
+  const session = { id: userId, sid, version };
   const accessToken = jwt.sign(
-    { id: userId },
+    { ...session, kind: 'access' },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRE || '15m' } // FIX: Shorter default (15m not 7d)
   );
   const refreshToken = jwt.sign(
-    { id: userId },
+    { ...session, kind: 'refresh', jti: require('node:crypto').randomUUID() },
     process.env.JWT_REFRESH_SECRET,
     { expiresIn: process.env.JWT_REFRESH_EXPIRE || '30d' }
   );
@@ -40,9 +41,13 @@ const protect = async (req, res, next) => {
 
     // FIX: Explicitly specify algorithm to prevent algorithm confusion attacks
     const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    const user = await User.findById(decoded.id).select('-password -refreshTokens');
+    if (decoded.kind && decoded.kind !== 'access') return res.status(401).json({ success: false, message: 'Invalid session' });
+    const user = await User.findOne({
+      _id: decoded.id,
+      ...(decoded.sid ? { 'refreshTokens.sid': decoded.sid } : {}),
+    }).select('-password -refreshTokens');
 
-    if (!user) {
+    if (!user || (decoded.version || 0) !== user.sessionVersion) {
       return res.status(401).json({ success: false, message: 'User not found' });
     }
     if (!user.isActive) {
@@ -50,6 +55,10 @@ const protect = async (req, res, next) => {
     }
 
     req.user = user;
+    req.sessionId = decoded.sid;
+    if (user.mustChangePassword && !['/auth/me', '/auth/change-password', '/auth/logout'].includes(req.route.path)) {
+      return res.status(403).json({ success: false, code: 'PASSWORD_CHANGE_REQUIRED', message: 'Change your temporary password first.' });
+    }
     next();
   } catch (error) {
     if (error.name === 'TokenExpiredError') {

@@ -1,3 +1,4 @@
+const { literal, pick } = require('../middleware/validate');
 const { roster, invalid } = require('../services/enrollmentService');
 const Class = require('../models/Class');
 const Student = require('../models/Student');
@@ -7,6 +8,11 @@ const getClasses = async (req, res, next) => {
   try {
     const { year, category, search } = req.query;
     const filter = {};
+    if (req.user.role === 'teacher') {
+      const { Teacher } = require('../models/TeacherVolunteer');
+      const teacher = await Teacher.findOne({ user: req.user._id }).select('classAssigned');
+      filter._id = teacher?.classAssigned || null;
+    }
     if (req.user.role === 'admin' && req.query.archived === 'true') {
       filter.archivedAt = { $ne: null };
     } else if (!(['admin', 'viewer'].includes(req.user.role) && req.query.includeArchived === 'true')) {
@@ -14,7 +20,7 @@ const getClasses = async (req, res, next) => {
     }
     if (year) filter.year = Number(year);
     if (category) filter.category = category;
-    if (search) filter.name = { $regex: search, $options: 'i' };
+    if (search) filter.name = { $regex: literal(search), $options: 'i' };
 
     const classes = await Class.find(filter)
       .populate('teacher', 'name contactNumber')
@@ -64,7 +70,7 @@ const createClass = async (req, res, next) => {
     const year = req.body.year || settings?.year;
     if (!year) return res.status(400).json({ success: false, message: 'No active VBS year' });
 
-    const cls = await Class.create({ ...req.body, year, createdBy: req.user._id });
+    const cls = await Class.create({ ...pick(req.body, 'name category description capacity teacher'), year, createdBy: req.user._id });
     res.status(201).json({ success: true, message: 'Class created', data: cls });
   } catch (err) { next(err); }
 };

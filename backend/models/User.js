@@ -50,8 +50,10 @@ const userSchema = new mongoose.Schema(
     lastLogin: {
       type: Date,
     },
+    sessionVersion: { type: Number, default: 0 },
     refreshTokens: [
       {
+        sid: String,
         token: String,
         createdAt: { type: Date, default: Date.now },
       },
@@ -78,6 +80,7 @@ userSchema.methods.comparePassword = async function (candidatePassword) {
 // Remove sensitive data from output
 userSchema.methods.toJSON = function () {
   const obj = this.toObject();
+  delete obj.sessionVersion;
   delete obj.password;
   delete obj.refreshTokens;
   return obj;

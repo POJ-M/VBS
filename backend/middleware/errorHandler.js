@@ -1,18 +1,7 @@
 const errorHandler = (err, req, res, next) => {
-  // FIX: Always log to server console with full details for debugging
-  // but never send stack traces or internal details to the client
-  if (process.env.NODE_ENV === 'development') {
-    console.error('Error:', err);
-  } else {
-    // In production, log structured error without full stack to avoid log flooding
-    console.error(JSON.stringify({
-      message: err.message,
-      path: req.path,
-      method: req.method,
-      code: err.code,
-      name: err.name,
-      timestamp: new Date().toISOString(),
-    }));
+  console.error(JSON.stringify({ route: req.route?.path, method: req.method, code: err.code, name: err.name }));
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') {
+    return res.status(err.status || 400).json({ success: false, message: 'Invalid request body' });
   }
 
   // Mongoose bad ObjectId
@@ -22,16 +11,10 @@ const errorHandler = (err, req, res, next) => {
 
   // Mongoose duplicate key
   if (err.code === 11000) {
-    const field = Object.keys(err.keyValue || {})[0] || 'field';
-    const value = err.keyValue?.[field];
-    const message = `${field.charAt(0).toUpperCase() + field.slice(1)} '${value}' already exists`;
-    return res.status(400).json({ success: false, message });
+    return res.status(409).json({ success: false, message: 'A matching record already exists' });
   }
-
-  // Mongoose validation error
   if (err.name === 'ValidationError') {
-    const messages = Object.values(err.errors).map((e) => e.message);
-    return res.status(400).json({ success: false, message: messages.join(', ') });
+    return res.status(400).json({ success: false, message: 'Please check the submitted fields' });
   }
 
   // JWT errors
@@ -44,7 +27,7 @@ const errorHandler = (err, req, res, next) => {
 
   // CORS errors
   if (err.message?.startsWith('CORS:')) {
-    return res.status(403).json({ success: false, message: err.message });
+    return res.status(403).json({ success: false, message: 'Origin not allowed' });
   }
 
   // Mongoose connection errors — don't expose DB details

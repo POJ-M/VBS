@@ -1,3 +1,4 @@
+import { endSession } from '../services/api';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
@@ -7,7 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import toast from 'react-hot-toast';
 
 export default function ChangePasswordPage() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ currentPassword: '', newPassword: '', confirm: '' });
   const [showPasswords, setShowPasswords] = useState({ current: false, new: false, confirm: false });
@@ -20,7 +21,7 @@ export default function ChangePasswordPage() {
     }),
     onSuccess: () => {
       toast.success('Password changed. Please log in again.');
-      localStorage.clear();
+      endSession();
       window.location.href = '/login';
     },
     onError: (err) => {
@@ -170,6 +171,8 @@ export default function ChangePasswordPage() {
 
           {/* Actions */}
           <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
+            {user?.mustChangePassword && <button className="btn btn-secondary" type="button"
+              onClick={async () => { await logout(); navigate('/login', { replace: true }); }}>Sign out</button>}
             {!user?.mustChangePassword && (
               <button className="btn btn-secondary" onClick={() => navigate('/dashboard')} style={{ flex: 1, justifyContent: 'center' }}>
                 Cancel

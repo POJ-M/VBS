@@ -25,7 +25,7 @@ export default function LoginPage() {
     try {
       const user = await login(form.userID.trim(), form.password);
       toast.success(`Welcome back, ${user.name}!`);
-      navigate('/dashboard', { replace: true });
+      navigate(user.mustChangePassword ? '/change-password' : '/dashboard', { replace: true });
       // Use replace:true so the login page is removed from history stack,
       // preventing the back-button loop that triggered infinite redirects.
       

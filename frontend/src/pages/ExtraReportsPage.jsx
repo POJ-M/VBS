@@ -1,3 +1,4 @@
+import { writePrintDocument } from '../services/printDocument';
 // frontend/src/pages/ExtraReportsPage.jsx
 // ─── Extra Reports: Student Attendance Grid + Religion-wise Report ──
 // Place this file in frontend/src/pages/ExtraReportsPage.jsx
@@ -188,7 +189,7 @@ const printStudentAttendance = (data, vbsYear) => {
   </body></html>`;
 
   const w = window.open('', '_blank');
-  if (w) { w.document.write(html); w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 500); }
+  if (w) { writePrintDocument(w, html); setTimeout(() => { w.focus(); w.print(); }, 500); }
 };
 
 const printReligionReport = (data, religion, vbsYear) => {
@@ -276,7 +277,7 @@ const printReligionReport = (data, religion, vbsYear) => {
   </body></html>`;
 
   const w = window.open('', '_blank');
-  if (w) { w.document.write(html); w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 500); }
+  if (w) { writePrintDocument(w, html); setTimeout(() => { w.focus(); w.print(); }, 500); }
 };
 
 /* ═══════════════════════════════════════════════════════════════════

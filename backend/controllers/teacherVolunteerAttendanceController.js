@@ -115,7 +115,7 @@ const submitTeacherAttendance = async (req, res, next) => {
           results.created.push({ teacherId: r.teacherId, _id: record._id });
         }
       } catch (e) {
-        results.failed.push({ teacherId: r.teacherId, reason: e.message });
+        results.failed.push({ teacherId: r.teacherId, reason: e.code === 11000 ? 'Duplicate record' : 'Could not save this record' });
       }
     }
 
@@ -282,7 +282,7 @@ const submitVolunteerAttendance = async (req, res, next) => {
           results.created.push({ volunteerId: r.volunteerId });
         }
       } catch (e) {
-        results.failed.push({ volunteerId: r.volunteerId, reason: e.message });
+        results.failed.push({ volunteerId: r.volunteerId, reason: e.code === 11000 ? 'Duplicate record' : 'Could not save this record' });
       }
     }
 

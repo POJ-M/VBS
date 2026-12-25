@@ -1,3 +1,4 @@
+import { writePrintDocument } from '../services/printDocument';
 // frontend/src/pages/QRAttendancePage.jsx — Enhanced with admin time windows
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -24,7 +25,7 @@ const qrAPI = {
   deactivate:    (id) => api.put(`/qr-attendance/sessions/${id}/deactivate`),
   scan:          (token) => api.post('/qr-attendance/scan', { token }),
   adminScan:     (data) => api.post('/qr-attendance/admin-scan', data),
-  validate:      (token) => api.get(`/qr-attendance/validate/${token}`),
+  validate:      (token) => api.post('/qr-attendance/validate', { token }),
 };
 
 /* ─── Helpers ────────────────────────────────────────────────────── */
@@ -109,8 +110,15 @@ function QRCodeDisplay({ value, size = 280, label, expiresAt, onTimeUntil, sessi
   const [qrDataUrl, setQrDataUrl] = useState('');
   const { remainSecs, isExpired, isInLateWindow } = useCountdown(expiresAt, onTimeUntil);
 
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(value)}&bgcolor=ffffff&color=1a2f5e&margin=2&format=png`;
-  useEffect(() => { setQrDataUrl(qrUrl); }, [value, size]);
+  useEffect(() => {
+    let current = true;
+    setQrDataUrl('');
+    import('qrcode').then(({ default: QRCode }) =>
+      QRCode.toDataURL(value, { width: size * 2, margin: 4, color: { dark: '#1a2f5e' } })
+    ).then(url => { if (current) setQrDataUrl(url); })
+      .catch(() => { if (current) toast.error('Could not generate QR code'); });
+    return () => { current = false; };
+  }, [value, size]);
 
   const mins = Math.floor(remainSecs / 60);
   const secs = remainSecs % 60;
@@ -228,10 +236,10 @@ function QRCodeDisplay({ value, size = 280, label, expiresAt, onTimeUntil, sessi
     <span>Printed: ${new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</span>
   </div>
 </div>
-<script>window.onload=function(){window.print()}</script>
+
 </body></html>`;
     const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); }
+    if (w) { writePrintDocument(w, html); setTimeout(() => w.print(), 500); }
   };
 
   return (
@@ -614,8 +622,9 @@ function QRScanner({ onScan, onClose }) {
     setScanning(false);
   }, []);
 
+  const decoder = useRef(null);
   const scanFrame = useCallback(() => {
-    if (!videoRef.current || !window.jsQR) return;
+    if (!videoRef.current || !decoder.current) return;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     const v = videoRef.current;
@@ -623,29 +632,35 @@ function QRScanner({ onScan, onClose }) {
     canvas.width = v.videoWidth; canvas.height = v.videoHeight;
     ctx.drawImage(v, 0, 0);
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const code = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    const code = decoder.current(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
     if (code?.data) { stopCamera(); onScan(code.data); }
     else animRef.current = requestAnimationFrame(scanFrame);
   }, [onScan, stopCamera]);
 
-  const startCamera = useCallback(async () => {
-    try {
-      setError('');
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      streamRef.current = stream;
-      if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play(); setScanning(true); }
-    } catch { setError('Camera access denied. Use manual entry.'); setMode('manual'); }
-  }, []);
-
   useEffect(() => {
-    if (!window.jsQR) {
-      const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
-      s.onload = () => { if (mode === 'camera') startCamera(); };
-      document.head.appendChild(s);
-    } else if (mode === 'camera') startCamera();
-    return () => stopCamera();
-  }, []);
+    if (mode !== 'camera') return;
+    let cancelled = false;
+    async function start() {
+      try {
+        setError('');
+        decoder.current = (await import('jsqr')).default;
+        if (cancelled) return;
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (cancelled || !videoRef.current) {
+          stream.getTracks().forEach(t => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+        if (!cancelled) setScanning(true);
+      } catch {
+        if (!cancelled) { setError('Camera unavailable. Use manual entry.'); setMode('manual'); }
+      }
+    }
+    start();
+    return () => { cancelled = true; stopCamera(); };
+  }, [mode, stopCamera]);
 
   useEffect(() => {
     if (scanning) animRef.current = requestAnimationFrame(scanFrame);
@@ -665,7 +680,7 @@ function QRScanner({ onScan, onClose }) {
 
       <div style={{ display: 'flex', background: 'rgba(255,255,255,0.1)', borderRadius: 8, padding: 3, gap: 2 }}>
         {[['camera','📷 Camera'],['manual','⌨️ Manual']].map(([m, label]) => (
-          <button key={m} onClick={() => { setMode(m); m === 'camera' ? startCamera() : stopCamera(); }}
+          <button key={m} onClick={() => setMode(m)}
             style={{ padding: '5px 14px', borderRadius: 6, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontSize: '0.77rem', fontWeight: 600, background: mode === m ? 'white' : 'transparent', color: mode === m ? '#1a2f5e' : 'rgba(255,255,255,0.7)', transition: 'all .15s' }}>
             {label}
           </button>

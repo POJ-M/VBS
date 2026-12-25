@@ -9,122 +9,93 @@ const api = axios.create({
   withCredentials: true,
 });
 
-// ─── Request interceptor: attach access token ──────────────────────
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('accessToken');
-    if (token) config.headers.Authorization = `Bearer ${token}`;
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-// ─── Response interceptor: handle 401 / token refresh ─────────────
-let isRefreshing = false;
-let failedQueue = [];
-
-const processQueue = (error, token = null) => {
-  failedQueue.forEach((prom) => {
-    if (error) prom.reject(error);
-    else prom.resolve(token);
-  });
-  failedQueue = [];
-};
-
-const clearAuthAndRedirect = () => {
+// Access credentials live only in this page. The server rotates an HttpOnly cookie.
+const browserHeaders = { 'X-VBS-Session': 'browser' };
+let accessToken;
+let refreshing;
+const marker = 'vbsSession';
+const clearLegacy = () => {
   localStorage.removeItem('accessToken');
   localStorage.removeItem('refreshToken');
-  if (!window.location.pathname.includes('/login')) {
-    window.location.replace('/login');
-  }
 };
+export function endSession() {
+  accessToken = null;
+  clearLegacy();
+  localStorage.removeItem(marker);
+}
+
+export function rememberSession(token) {
+  clearLegacy();
+  accessToken = token;
+  localStorage.setItem(marker, String(Date.now()));
+}
+
+// A change of account in another tab must discard cached student and report data.
+window.addEventListener('storage', event => {
+  if (event.key === marker || event.key === null) window.location.reload();
+});
+
+async function renew() {
+  const previous = localStorage.getItem(marker);
+  const legacy = localStorage.getItem('refreshToken');
+  if (!previous && !legacy) return null;
+  const { data } = await axios.post(
+    `${BASE_URL}/auth/refresh`, legacy ? { refreshToken: legacy } : {},
+    { timeout: 10000, headers: browserHeaders, withCredentials: true }
+  );
+  if (previous !== localStorage.getItem(marker)) return null;
+  if (legacy) rememberSession(data.data.accessToken);
+  else accessToken = data.data.accessToken;
+  return accessToken;
+}
+
+export function restoreSession() {
+  if (!refreshing) {
+    const request = navigator.locks ? navigator.locks.request('vbs-refresh', renew) : renew();
+    refreshing = request.finally(() => { refreshing = null; });
+  }
+  return refreshing;
+}
+
+api.interceptors.request.use(config => {
+  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
+  return config;
+});
 
 api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
-
+  response => response,
+  async error => {
+    const request = error.config;
     if (!error.response) {
-      if (error.code === 'ECONNABORTED') {
-        return Promise.reject(
-          Object.assign(error, {
-            response: {
-              data: { success: false, message: 'Request timed out. Please try again.' },
-            },
-          })
-        );
-      }
-      return Promise.reject(
-        Object.assign(error, {
-          response: {
-            data: { success: false, message: 'Network error. Check your connection.' },
-          },
-        })
-      );
+      error.response = { data: { message: error.code === 'ECONNABORTED'
+        ? 'Request timed out. Please try again.' : 'Network error. Check your connection.' } };
     }
-
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        })
-          .then((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-            return api(originalRequest);
-          })
-          .catch((err) => Promise.reject(err));
+    if (error.response.status !== 401 || !request || request._retry ||
+        ['/auth/login', '/auth/change-password'].includes(request.url)) throw error;
+    request._retry = true;
+    try {
+      const token = await restoreSession();
+      if (!token) throw error;
+      return api(request);
+    } catch (failure) {
+      if (failure.response?.status === 401) {
+        endSession();
+        if (window.location.pathname !== '/login') window.location.replace('/login');
       }
-
-      originalRequest._retry = true;
-      isRefreshing = true;
-
-      const refreshToken = localStorage.getItem('refreshToken');
-      if (!refreshToken) {
-        isRefreshing = false;
-        clearAuthAndRedirect();
-        return Promise.reject(error);
-      }
-
-      try {
-        const { data } = await axios.post(
-          `${BASE_URL}/auth/refresh`,
-          { refreshToken },
-          { timeout: 10000 }
-        );
-        const newAccessToken = data.data.accessToken;
-        const newRefreshToken = data.data.refreshToken;
-
-        localStorage.setItem('accessToken', newAccessToken);
-        localStorage.setItem('refreshToken', newRefreshToken);
-        api.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
-        processQueue(null, newAccessToken);
-        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-        return api(originalRequest);
-      } catch (refreshError) {
-        processQueue(refreshError, null);
-        clearAuthAndRedirect();
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
-      }
+      throw failure;
     }
-
-    return Promise.reject(error);
   }
 );
 
 export default api;
 
-// ─── Auth ──────────────────────────────────────────────────────────
 export const authAPI = {
-  login: (data) => api.post('/auth/login', data),
-  logout: (refreshToken) => api.post('/auth/logout', { refreshToken }),
-  changePassword: (data) => api.put('/auth/change-password', data),
+  login: data => api.post('/auth/login', data, { headers: browserHeaders }),
+  logout: () => api.post('/auth/logout', {}, { headers: browserHeaders }),
+  changePassword: data => api.put('/auth/change-password', data),
   me: () => api.get('/auth/me'),
-  refresh: (refreshToken) => api.post('/auth/refresh', { refreshToken }),
 };
 
-// ─── Users ─────────────────────────────────────────────────────────
 export const usersAPI = {
   getAll: (params) => api.get('/users', { params }),
   create: (data) => api.post('/users', data),

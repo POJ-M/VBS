@@ -54,8 +54,12 @@ function AppLoader() {
 
 function PrivateRoute({ children, roles }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <AppLoader />;
   if (!user) return <Navigate to="/login" replace />;
+  if (user.mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
   if (roles && !roles.includes(user.role)) return <Navigate to="/dashboard" replace />;
   return children;
 }
@@ -67,8 +71,6 @@ function PublicRoute({ children }) {
   return children;
 }
 
-// FIX 2: Removed PostLoginRedirect entirely — no mustChangePassword forced redirect.
-// Change password is now optional and accessible from sidebar/header only.
 
 function AppRoutes() {
   const { loading } = useAuth();
@@ -79,7 +81,7 @@ function AppRoutes() {
       {/* ── Public ────────────────────────────────────────────── */}
       <Route path="/" element={<HomePage />} />
       <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
-      {/* Change password is optional — accessible when logged in */}
+      {/* Temporary credentials require a password change */}
       <Route path="/change-password" element={<PrivateRoute><ChangePasswordPage /></PrivateRoute>} />
 
       {/* ── Protected app shell ───────────────────────────────── */}

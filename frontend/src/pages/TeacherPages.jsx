@@ -1,3 +1,4 @@
+import { writePrintDocument } from '../services/printDocument';
 import React, { useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, FileText, Users, Calendar, Printer, CheckCircle } from 'lucide-react';
@@ -14,8 +15,7 @@ const GRADE_LABEL = g => (['PreKG', 'LKG', 'UKG'].includes(g) ? g : `Std ${g}`);
 // ─── PDF Generation (client-side using print) ──────────────────────
 const generatePDF = (content, filename) => {
   const win = window.open('', '_blank');
-  win.document.write(content);
-  win.document.close();
+  writePrintDocument(win, content);
   setTimeout(() => {
     win.focus();
     win.print();
