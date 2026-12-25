@@ -1,29 +1,7 @@
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { generateTokens } = require('../middleware/auth');
-
-// ─── Timing-safe string comparison helper ─────────────────────────
-const crypto = require('crypto');
-const safeEqual = (a, b) => {
-  try {
-    return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
-  } catch {
-    return false;
-  }
-};
-
-// ─── Clean expired refresh tokens from user document ─────────────
-const cleanExpiredTokens = (refreshTokens) => {
-  const now = Date.now();
-  return refreshTokens.filter((t) => {
-    try {
-      jwt.verify(t.token, process.env.JWT_REFRESH_SECRET, { algorithms: ['HS256'] });
-      return true;
-    } catch {
-      return false; // Remove expired/invalid tokens
-    }
-  });
-};
+const sessions = require('../services/sessionService');
+const bcrypt = require('bcryptjs');
+const dummyHash = bcrypt.hashSync(require('node:crypto').randomUUID(), 12);
 
 // @desc    Login user
 // @route   POST /api/auth/login
@@ -31,19 +9,14 @@ const cleanExpiredTokens = (refreshTokens) => {
 const login = async (req, res, next) => {
   try {
     const { userID, password } = req.body;
-    if (!userID || !password) {
+    if (typeof userID !== 'string' || !userID.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({ success: false, message: 'Please provide username and password' });
     }
 
-    // FIX: Always query regardless of user existence to prevent user enumeration timing attacks
     const user = await User.findOne({ userID: userID.toLowerCase().trim() }).select('+password');
 
-    // FIX: Use constant-time comparison; compare password even if user not found
-    // to prevent timing-based user enumeration
-    const dummyHash = '$2a$12$invalidhashfortimingprotection.notarealpassword123';
-    const isValid = user
-      ? await user.comparePassword(password)
-      : await User.schema.methods.comparePassword.call({ password: dummyHash }, password).catch(() => false);
+    // Perform the same bcrypt work even when the account is missing.
+    const isValid = await bcrypt.compare(password, user?.password || dummyHash);
 
     if (!user || !isValid) {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
@@ -52,100 +25,33 @@ const login = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Account is deactivated. Contact admin.' });
     }
 
-    const { accessToken, refreshToken } = generateTokens(user._id);
-
-    // Clean expired tokens, then add new one (keep max 5)
-    user.refreshTokens = cleanExpiredTokens(user.refreshTokens);
-    user.refreshTokens.push({ token: refreshToken, createdAt: new Date() });
-    if (user.refreshTokens.length > 5) user.refreshTokens = user.refreshTokens.slice(-5);
-    user.lastLogin = new Date();
-    await user.save();
-
-    res.json({
-      success: true,
-      data: {
-        accessToken,
-        refreshToken,
-        user: {
-          _id: user._id,
-          userID: user.userID,
-          name: user.name,
-          role: user.role,
-          email: user.email,
-          mustChangePassword: user.mustChangePassword,
-        },
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
+    const tokens = await sessions.startSession(user);
+    if (!tokens) return res.status(401).json({ success: false, message: 'Sign in again' });
+    req.auditActor = user._id;
+    return sessions.sendSession(req, res, tokens, user);
+  } catch (err) { next(err); }
 };
 
-// @desc    Refresh access token
-// @route   POST /api/auth/refresh
-// @access  Public
 const refresh = async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
-    if (!refreshToken) {
-      return res.status(401).json({ success: false, message: 'No refresh token' });
-    }
-
-    let decoded;
-    try {
-      decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET, { algorithms: ['HS256'] });
-    } catch {
-      return res.status(401).json({ success: false, message: 'Invalid or expired refresh token' });
-    }
-
-    const user = await User.findById(decoded.id).select('+refreshTokens');
-    if (!user || !user.isActive) {
-      return res.status(401).json({ success: false, message: 'Invalid refresh token' });
-    }
-
-    // FIX: Use timing-safe comparison to find the token
-    const tokenEntry = user.refreshTokens.find((t) => safeEqual(t.token, refreshToken));
-    if (!tokenEntry) {
-      // FIX: Token not found = possible token reuse attack — invalidate ALL tokens for this user
-      user.refreshTokens = [];
-      await user.save();
-      return res.status(401).json({ success: false, message: 'Invalid refresh token — all sessions invalidated' });
-    }
-
-    // FIX: Rotate refresh token — remove old, issue new (prevent replay attacks)
-    const { accessToken, refreshToken: newRefreshToken } = generateTokens(user._id);
-    user.refreshTokens = user.refreshTokens.filter((t) => !safeEqual(t.token, refreshToken));
-    user.refreshTokens.push({ token: newRefreshToken, createdAt: new Date() });
-    if (user.refreshTokens.length > 5) user.refreshTokens = user.refreshTokens.slice(-5);
-    await user.save();
-
-    res.json({ success: true, data: { accessToken, refreshToken: newRefreshToken } });
-  } catch (err) {
-    next(err);
-  }
+    const token = sessions.readToken(req);
+    const tokens = token && await sessions.rotateSession(token);
+    if (!tokens) return res.status(401).json({ success: false, message: 'Session expired' });
+    return sessions.sendSession(req, res, tokens);
+  } catch (err) { next(err); }
 };
 
-// @desc    Logout
-// @route   POST /api/auth/logout
-// @access  Private
 const logout = async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
-    const user = await User.findById(req.user._id).select('+refreshTokens');
-    if (user && refreshToken) {
-      user.refreshTokens = user.refreshTokens.filter((t) => {
-        try {
-          return !safeEqual(t.token, refreshToken);
-        } catch {
-          return true;
-        }
+    const token = sessions.readToken(req);
+    if (req.sessionId || token) {
+      await User.updateOne({ _id: req.user._id }, {
+        $pull: { refreshTokens: req.sessionId ? { sid: req.sessionId } : { token } },
       });
-      await user.save();
     }
+    sessions.clearCookie(res);
     res.json({ success: true, message: 'Logged out successfully' });
-  } catch (err) {
-    next(err);
-  }
+  } catch (err) { next(err); }
 };
 
 // @desc    Change password
@@ -154,7 +60,7 @@ const logout = async (req, res, next) => {
 const changePassword = async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== 'string' || !currentPassword || typeof newPassword !== 'string' || !newPassword) {
       return res.status(400).json({ success: false, message: 'Provide current and new password' });
     }
     if (newPassword.length < 8) {
@@ -181,9 +87,11 @@ const changePassword = async (req, res, next) => {
 
     user.password = newPassword;
     user.mustChangePassword = false;
+    user.sessionVersion += 1;
     user.refreshTokens = []; // Invalidate all sessions on password change
     await user.save();
 
+    sessions.clearCookie(res);
     res.json({ success: true, message: 'Password changed successfully. Please login again.' });
   } catch (err) {
     next(err);

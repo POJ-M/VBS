@@ -84,6 +84,7 @@ const determineScanStatus = (session, scanTime) => {
 
 // Token format validation
 const cleanToken = (raw) => {
+  if (typeof raw !== 'string') return null;
   const token = raw.startsWith('QR_ATTENDANCE:') ? raw.slice(14) : raw;
   if (!/^[0-9a-f]{64}$/.test(token)) return null;
   return token;
@@ -531,7 +532,7 @@ const adminScanForTeacher = async (req, res, next) => {
 // @access Teacher
 const validateToken = async (req, res, next) => {
   try {
-    const token = cleanToken(req.params.token);
+    const token = cleanToken(req.params.token || req.body.token);
     if (!token) {
       return res.status(400).json({ success: false, message: 'Invalid QR code format' });
     }

@@ -103,7 +103,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-VBS-Session'],
     maxAge: 86400,
   })
 );
@@ -114,7 +114,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // ─── Logging ───────────────────────────────────────────────────────
 app.use(
-  morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
+  morgan(':method :status :response-time ms', {
     skip: req =>
       process.env.NODE_ENV === 'production' &&
       (req.path.startsWith('/api/auth') || req.path === '/health' || req.path === '/ping'),

@@ -331,7 +331,7 @@ export default function DashboardPage() {
     queryFn: () => analyticsAPI.getDashboard({ vbsYear }),
     select: d => d.data?.data,
     refetchInterval: 60000,
-    enabled: !!vbsYear,
+    enabled: !!vbsYear && ['admin', 'viewer'].includes(user?.role),
   });
 
   if (isLoading) return <LoadingPage />;

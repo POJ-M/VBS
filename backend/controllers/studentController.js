@@ -1,3 +1,4 @@
+const { literal } = require('../middleware/validate');
 const { changeFor, destination, invalid } = require('../services/enrollmentService');
 const Student = require('../models/Student');
 const { StagingStudent } = require('../models/Staging');
@@ -20,7 +21,7 @@ const buildStudentFilter = (query) => {
   if (vbsYear) filter.vbsYear = Number(vbsYear);
   if (grade) filter.grade = grade;
   if (category) filter.category = category;
-  if (village) filter.village = { $regex: village, $options: 'i' };
+  if (village) filter.village = { $regex: literal(village), $options: 'i' };
   if (isActive !== undefined) filter.isActive = isActive === 'true';
   if (religion) filter.religion = religion;
 
@@ -33,11 +34,11 @@ const buildStudentFilter = (query) => {
 
   if (search) {
     filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { studentId: { $regex: search, $options: 'i' } },
-      { parentName: { $regex: search, $options: 'i' } },
-      { village: { $regex: search, $options: 'i' } },
-      { contactNumber: { $regex: search, $options: 'i' } },
+      { name: { $regex: literal(search), $options: 'i' } },
+      { studentId: { $regex: literal(search), $options: 'i' } },
+      { parentName: { $regex: literal(search), $options: 'i' } },
+      { village: { $regex: literal(search), $options: 'i' } },
+      { contactNumber: { $regex: literal(search), $options: 'i' } },
     ];
   }
   return filter;
@@ -74,6 +75,9 @@ const getStudents = async (req, res, next) => {
     const limit = parseInt(req.query.limit) || 50;
     const skip = (page - 1) * limit;
     const filter = buildStudentFilter(req.query);
+    if (req.user.role !== 'admin' && filter.$or) {
+      filter.$or = filter.$or.filter(term => !term.contactNumber && !term.parentName);
+    }
     const canReport = ['admin', 'viewer'].includes(req.user.role);
     if (req.user.role === 'admin' && req.query.archived === 'true') {
       filter.isActive = false;
@@ -271,7 +275,7 @@ const approveStagedStudent = async (req, res, next) => {
     // Duplicate check
     const nameToCheck = overrides.name || staged.name;
     const existing = await Student.findOne({
-      name: { $regex: `^${nameToCheck.trim()}$`, $options: 'i' },
+      name: { $regex: `^${literal(nameToCheck.trim())}$`, $options: 'i' },
       contactNumber: staged.contactNumber,
       vbsYear: settings.year,
     });
@@ -359,7 +363,7 @@ const bulkApproveStagedStudents = async (req, res, next) => {
         await notifyEntryApproved(staged.createdBy._id, 'student', staged.name);
         await StagingStudent.findByIdAndDelete(id);
         results.approved.push({ id, studentId, name: student.name });
-      } catch (e) { results.failed.push({ id, reason: e.message }); }
+      } catch (e) { results.failed.push({ id, reason: e.code === 11000 ? 'Duplicate record' : 'Could not save this record' }); }
     }
 
     res.json({

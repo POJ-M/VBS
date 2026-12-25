@@ -73,7 +73,6 @@ const qrSessionSchema = new mongoose.Schema(
 
 // TTL: keep sessions for 30 days after expiry for audit
 qrSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 2592000 });
-qrSessionSchema.index({ token: 1 });
 qrSessionSchema.index({ date: 1, vbsYear: 1 });
 
 module.exports = mongoose.models.QRSession || mongoose.model('QRSession', qrSessionSchema);

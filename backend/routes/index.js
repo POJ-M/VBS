@@ -83,7 +83,10 @@ const mutationLimiter = rateLimit({
 });
 
 // Apply general rate limit to all API routes
-router.use(apiLimiter);
+const { privacy, auditLog } = require('../middleware/privacy');
+const { validate } = require('../middleware/validate');
+router.use(apiLimiter, privacy, validate);
+router.get('/audit-events', protect, adminOnly, auditLog);
 
 // ─── AUTH ──────────────────────────────────────────────────────────
 router.post('/auth/login', loginLimiter, login);
@@ -126,13 +129,13 @@ router.put('/teachers/:id/assign-class', protect, adminOnly, mutationLimiter, as
 router.delete('/teachers/:id', protect, adminOnly, mutationLimiter, deleteTeacher);
 
 // ─── VOLUNTEERS ─────────────────────────────────────────────────────
-router.get('/volunteers', protect, getVolunteers);
+router.get('/volunteers', protect, authorize('admin', 'editor', 'viewer'), getVolunteers);
 router.post('/volunteers', protect, authorize('admin', 'editor'), mutationLimiter, createVolunteer);
 router.get('/volunteers/staging', protect, authorize('admin', 'editor'), getStagingVolunteers);
 router.post('/volunteers/staging/bulk-approve', protect, adminOnly, mutationLimiter, bulkApproveStagedVolunteers);
 router.post('/volunteers/staging/:id/approve', protect, adminOnly, mutationLimiter, approveStagedVolunteer);
 router.post('/volunteers/staging/:id/reject', protect, adminOnly, mutationLimiter, rejectStagedVolunteer);
-router.get('/volunteers/:id', protect, getVolunteer);
+router.get('/volunteers/:id', protect, authorize('admin', 'editor', 'viewer'), getVolunteer);
 router.put('/volunteers/:id', protect, adminOnly, mutationLimiter, updateVolunteer);
 router.delete('/volunteers/:id', protect, adminOnly, mutationLimiter, deleteVolunteer);
 
@@ -171,7 +174,8 @@ router.get('/qr-attendance/sessions', protect, adminOnly, getQRSessions);
 router.post('/qr-attendance/sessions', protect, adminOnly, mutationLimiter, createQRSession);
 router.post('/qr-attendance/scan', protect, authorize('teacher', 'admin'), mutationLimiter, scanQRCode);
 router.post('/qr-attendance/admin-scan', protect, adminOnly, mutationLimiter, adminScanForTeacher);
-router.get('/qr-attendance/validate/:token', protect, validateToken);
+router.post('/qr-attendance/validate', protect, authorize('admin', 'teacher'), validateToken);
+router.get('/qr-attendance/validate/:token', protect, authorize('admin', 'teacher'), validateToken);
 router.get('/qr-attendance/sessions/:id', protect, adminOnly, getQRSession);
 router.put('/qr-attendance/sessions/:id/deactivate', protect, adminOnly, mutationLimiter, deactivateQRSession);
 

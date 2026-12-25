@@ -1011,7 +1011,7 @@ export default function StudentsPage() {
                                 }
                               </td>
                             )}
-                            <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>{s.contactNumber || '—'}</td>
+                            <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>{isEditor || user?.role === 'viewer' ? 'Private' : s.contactNumber || '—'}</td>
                             {!isReadOnly && (
                               <td>
                                 <div style={{ display: 'flex', gap: 4 }}>

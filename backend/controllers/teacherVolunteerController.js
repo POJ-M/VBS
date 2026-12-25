@@ -1,3 +1,4 @@
+const { literal, pick } = require('../middleware/validate');
 const { Teacher, Volunteer } = require('../models/TeacherVolunteer');
 const { StagingTeacher, StagingVolunteer } = require('../models/Staging');
 const {
@@ -11,13 +12,13 @@ const {
 const getTeachers = async (req, res, next) => {
   try {
     const { search, isActive, classAssigned } = req.query;
-    const filter = {};
+    const filter = req.user.role === 'teacher' ? { user: req.user._id } : {};
     if (isActive !== undefined) filter.isActive = isActive === 'true';
     if (classAssigned) filter.classAssigned = classAssigned;
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { contactNumber: { $regex: search, $options: 'i' } },
+        { name: { $regex: literal(search), $options: 'i' } },
+        ...(req.user.role === 'admin' ? [{ contactNumber: { $regex: literal(search), $options: 'i' } }] : []),
       ];
     }
 
@@ -33,7 +34,9 @@ const getTeachers = async (req, res, next) => {
 
 const getTeacher = async (req, res, next) => {
   try {
-    const teacher = await Teacher.findById(req.params.id)
+    const teacher = await Teacher.findOne({
+      _id: req.params.id, ...(req.user.role === 'teacher' ? { user: req.user._id } : {}),
+    })
       .populate('classAssigned', 'name category year')
       .populate('user', 'userID name isActive lastLogin');
     if (!teacher) return res.status(404).json({ success: false, message: 'Teacher not found' });
@@ -43,7 +46,7 @@ const getTeacher = async (req, res, next) => {
 
 const createTeacher = async (req, res, next) => {
   try {
-    const data = { ...req.body, createdBy: req.user._id };
+    const data = { ...pick(req.body, 'name contactNumber email dateOfBirth yearsOfExperience qualification user classAssigned isActive'), createdBy: req.user._id };
 
     if (req.user.role === 'editor') {
       const staged = await StagingTeacher.create(data);
@@ -63,7 +66,7 @@ const createTeacher = async (req, res, next) => {
 
 const updateTeacher = async (req, res, next) => {
   try {
-    const teacher = await Teacher.findByIdAndUpdate(req.params.id, req.body, {
+    const teacher = await Teacher.findByIdAndUpdate(req.params.id, pick(req.body, 'name contactNumber email dateOfBirth yearsOfExperience qualification user classAssigned isActive'), {
       new: true,
       runValidators: true,
     }).populate('classAssigned', 'name category');
@@ -195,7 +198,7 @@ const bulkApproveStagedTeachers = async (req, res, next) => {
         await StagingTeacher.findByIdAndDelete(id);
         results.approved.push({ id, name: teacher.name });
       } catch (e) {
-        results.failed.push({ id, reason: e.message });
+        results.failed.push({ id, reason: e.code === 11000 ? 'Duplicate record' : 'Could not save this record' });
       }
     }
 
@@ -214,12 +217,12 @@ const getVolunteers = async (req, res, next) => {
     const { search, isActive, role, shift } = req.query;
     const filter = {};
     if (isActive !== undefined) filter.isActive = isActive === 'true';
-    if (role) filter.role = { $regex: role, $options: 'i' };
+    if (role) filter.role = { $regex: literal(role), $options: 'i' };
     if (shift) filter.shift = shift;
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { role: { $regex: search, $options: 'i' } },
+        { name: { $regex: literal(search), $options: 'i' } },
+        { role: { $regex: literal(search), $options: 'i' } },
       ];
     }
 
@@ -240,7 +243,7 @@ const getVolunteer = async (req, res, next) => {
 
 const createVolunteer = async (req, res, next) => {
   try {
-    const data = { ...req.body, createdBy: req.user._id };
+    const data = { ...pick(req.body, 'name contactNumber email dateOfBirth role shift isActive notes'), createdBy: req.user._id };
 
     if (req.user.role === 'editor') {
       const staged = await StagingVolunteer.create(data);
@@ -260,7 +263,7 @@ const createVolunteer = async (req, res, next) => {
 
 const updateVolunteer = async (req, res, next) => {
   try {
-    const v = await Volunteer.findByIdAndUpdate(req.params.id, req.body, {
+    const v = await Volunteer.findByIdAndUpdate(req.params.id, pick(req.body, 'name contactNumber email dateOfBirth role shift isActive notes'), {
       new: true,
       runValidators: true,
     });
@@ -363,7 +366,7 @@ const bulkApproveStagedVolunteers = async (req, res, next) => {
         await StagingVolunteer.findByIdAndDelete(id);
         results.approved.push({ id, name: v.name });
       } catch (e) {
-        results.failed.push({ id, reason: e.message });
+        results.failed.push({ id, reason: e.code === 11000 ? 'Duplicate record' : 'Could not save this record' });
       }
     }
 

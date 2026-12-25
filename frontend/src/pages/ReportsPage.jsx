@@ -1,3 +1,4 @@
+import { writePrintDocument } from '../services/printDocument';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -44,7 +45,7 @@ function StatRow({ items }) {
 const printPage = (title, body, summary = '', vbsYear = '') => {
   const w = window.open('', '_blank');
   if (!w) return;
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${title}</title>
+  writePrintDocument(w, `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${title}</title>
   <style>
     @page{size:A4;margin:14mm}*{box-sizing:border-box;margin:0;padding:0}
     body{font-family:'Segoe UI',Arial,sans-serif;font-size:9.5pt;color:#111}
@@ -84,7 +85,6 @@ const printPage = (title, body, summary = '', vbsYear = '') => {
     <span>Generated: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</span>
   </div>
   </body></html>`);
-  w.document.close();
   setTimeout(() => { w.focus(); w.print(); }, 500);
 };
 

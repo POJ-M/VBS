@@ -70,7 +70,7 @@ const runReminder = async () => {
         const className = t.classAssigned?.name || 'your class';
         if (!userId) return Promise.resolve();
         return notifyTeacherAttendancePending(userId, className, minutesRemaining)
-          .catch(err => console.error(`Reminder failed for teacher ${t.name}:`, err.message));
+          .catch(err => console.error('Teacher reminder failed', err.name));
       });
 
     if (remindPromises.length > 0) {
@@ -79,7 +79,7 @@ const runReminder = async () => {
     }
   } catch (err) {
     // Non-fatal: log but don't crash the server
-    console.error('[Reminder] Error in attendance reminder job:', err.message);
+    console.error('[Reminder] Error in attendance reminder job:', err.name);
   }
 };
 

@@ -1,3 +1,4 @@
+const { literal } = require('../middleware/validate');
 const User = require('../models/User');
 const { Teacher } = require('../models/TeacherVolunteer');
 
@@ -10,7 +11,7 @@ const getUsers = async (req, res, next) => {
     const filter = {};
     if (role) filter.role = role;
     if (isActive !== undefined) filter.isActive = isActive === 'true';
-    if (search) filter.name = { $regex: search, $options: 'i' };
+    if (search) filter.name = { $regex: literal(search), $options: 'i' };
 
     const users = await User.find(filter)
       .populate('createdBy', 'name userID')
@@ -29,6 +30,9 @@ const createUser = async (req, res, next) => {
   try {
     const { userID, password, role, name, email } = req.body;
 
+    if (typeof userID !== 'string' || !userID.trim() || typeof password !== 'string') {
+      return res.status(400).json({ success: false, message: 'Enter a username and password' });
+    }
     if (role === 'admin') {
       return res.status(403).json({ success: false, message: 'Admin accounts cannot be created via UI' });
     }
@@ -54,7 +58,7 @@ const createUser = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message: 'User created successfully',
-      data: { ...user.toJSON(), tempPassword: password },
+      data: user.toJSON(),
     });
   } catch (err) {
     next(err);
@@ -78,6 +82,13 @@ const updateUser = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Cannot assign admin role via UI' });
     }
 
+    if (user.role === 'admin' && (isActive === false || role !== undefined)) {
+      return res.status(403).json({ success: false, message: 'Cannot disable or demote the administrator' });
+    }
+    if ((role !== undefined && user.role !== role) || (isActive !== undefined && user.isActive !== isActive)) {
+      user.sessionVersion += 1;
+      user.refreshTokens = [];
+    }
     if (name !== undefined) user.name = name;
     if (email !== undefined) user.email = email;
     if (isActive !== undefined) user.isActive = isActive;
@@ -96,13 +107,15 @@ const updateUser = async (req, res, next) => {
 const resetPassword = async (req, res, next) => {
   try {
     const { newPassword } = req.body;
-    if (!newPassword || newPassword.length < 8) {
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
       return res.status(400).json({ success: false, message: 'Password must be at least 8 characters' });
     }
 
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
+    if (user.role === 'admin') return res.status(403).json({ success: false, message: 'Use Change Password for administrator accounts' });
+    user.sessionVersion += 1;
     user.password = newPassword;
     user.mustChangePassword = true;
     user.refreshTokens = [];
