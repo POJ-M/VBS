@@ -20,12 +20,13 @@ export function ClassesPage() {
   const isAdmin = user?.role === 'admin';
   const { confirm, ConfirmModal } = useConfirm();
   const [showForm, setShowForm] = useState(false);
+  const [archived, setArchived] = useState(false);
   const [editClass, setEditClass] = useState(null);
   const [form, setForm] = useState({ name: '', category: '', capacity: 30, description: '' });
 
   const { data: classes, isLoading } = useQuery({
-    queryKey: ['classes', vbsYear],
-    queryFn: () => classesAPI.getAll({ year: vbsYear }),
+    queryKey: ['classes', vbsYear, archived],
+    queryFn: () => classesAPI.getAll({ year: vbsYear, archived }),
     select: d => d.data?.data || [],
     enabled: !!vbsYear,
   });
@@ -44,9 +45,15 @@ export function ClassesPage() {
   });
   const { submit: handleUpdate, loading: updateLoading } = useMutationSubmit(updateMut);
 
+  const restoreMut = useMutation({
+    mutationFn: classesAPI.restore,
+    onSuccess: () => { qc.invalidateQueries(); toast.success('Class restored'); },
+    onError: err => toast.error(err.response?.data?.message || 'Restore failed'),
+  });
+
   const deleteMut = useMutation({
     mutationFn: classesAPI.delete,
-    onSuccess: () => { qc.invalidateQueries(['classes']); toast.success('Class deleted'); },
+    onSuccess: () => { qc.invalidateQueries(['classes']); toast.success('Class archived'); },
     onError: err => toast.error(err.response?.data?.message || 'Failed'),
   });
 
@@ -58,11 +65,11 @@ export function ClassesPage() {
 
   const handleDelete = async cls => {
     const ok = await confirm({
-      title: `Delete "${cls.name}"?`,
+      title: `Archive "${cls.name}"?`,
       message: cls.studentCount > 0
         ? `This class has ${cls.studentCount} students assigned. Remove them first.`
-        : 'The class will be permanently deleted.',
-      confirmLabel: 'Delete Class', type: 'danger',
+        : 'Keep attendance history and remove this class from active rosters.',
+      confirmLabel: 'Archive Class', type: 'danger',
     });
     if (ok) deleteMut.mutate(cls._id);
   };
@@ -78,10 +85,13 @@ export function ClassesPage() {
       {ConfirmModal}
       <div className="page-header">
         <div>
-          <h1 className="page-title">Classes</h1>
+          <h1 className="page-title">{archived ? 'Archived classes' : 'Classes'}</h1>
           <p className="page-subtitle">{classes?.length || 0} classes · VBS {vbsYear}</p>
         </div>
-        {isAdmin && (
+        {isAdmin && <button className="btn btn-secondary" onClick={() => setArchived(!archived)}>
+          {archived ? 'Active classes' : 'Archived classes'}
+        </button>}
+        {isAdmin && !archived && (
           <button className="btn btn-primary" onClick={() => { setEditClass(null); setForm({ name: '', category: '', capacity: 30, description: '' }); setShowForm(true); }}>
             <Plus size={16} /> Create Class
           </button>
@@ -106,7 +116,9 @@ export function ClassesPage() {
                   <span className={`badge ${CATEGORY_COLOR[cls.category]}`}>{cls.category}</span>
                 </div>
               </div>
-              {isAdmin && (
+              {isAdmin && archived && <button className="btn btn-secondary btn-sm"
+                disabled={restoreMut.isPending} onClick={() => restoreMut.mutate(cls._id)}>Restore</button>}
+              {isAdmin && !archived && (
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button className="btn btn-secondary btn-icon btn-sm" onClick={() => openEdit(cls)}><Edit2 size={13} /></button>
                   <button className="btn btn-ghost btn-icon btn-sm" style={{ color: 'var(--color-danger)' }} onClick={() => handleDelete(cls)}><Trash2 size={13} /></button>

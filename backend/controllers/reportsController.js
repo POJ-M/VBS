@@ -9,6 +9,8 @@ const Settings = require('../models/Settings');
 const { normalizeToISTMidnight } = require('../services/attendanceWindowService');
 
 // ─── helpers ──────────────────────────────────────────────────────
+// Preserve archived registrations in historical reports without reactivating them.
+const reportStudents = { $or: [{ isActive: true }, { archivedAt: { $ne: null } }] };
 const toISTDateStr = (date) =>
   new Date(date).toLocaleDateString('en-IN', {
     timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric',
@@ -51,7 +53,7 @@ const getDailyReport = async (req, res, next) => {
     ]);
 
     const submittedClassIds = studentAttendance.map(a => a.class?._id?.toString());
-    const unsubmittedClasses = classes.filter(c => !submittedClassIds.includes(c._id.toString()));
+    const unsubmittedClasses = classes.filter(c => (!c.archivedAt || c.archivedAt > reportDate) && !submittedClassIds.includes(c._id.toString()));
 
     const totalStudentPresent = studentAttendance.reduce(
       (s, a) => s + a.records.filter(r => r.status === 'present').length, 0);
@@ -92,9 +94,7 @@ const getClassReport = async (req, res, next) => {
     const cls = await Class.findById(req.params.classId).populate('teacher', 'name');
     if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
 
-    const students = await Student.find({ classAssigned: cls._id, isActive: true }).sort({ studentId: 1 });
-
-    const attendanceFilter = { class: cls._id };
+    const attendanceFilter = { class: cls._id, vbsYear: cls.year };
     if (startDate || endDate) {
       attendanceFilter.date = {};
       if (startDate) attendanceFilter.date.$gte = normalizeToISTMidnight(startDate);
@@ -104,6 +104,11 @@ const getClassReport = async (req, res, next) => {
     const attendanceRecords = await StudentAttendance.find(attendanceFilter)
       .populate('submittedBy', 'name').sort({ date: 1 });
 
+    const recorded = attendanceRecords.flatMap(a => a.records.map(r => r.student));
+    const students = await Student.find({
+      vbsYear: cls.year,
+      $or: [{ _id: { $in: recorded } }, { classAssigned: cls._id, isActive: true }],
+    }).sort({ studentId: 1 });
     const studentStats = students.map(s => {
       let present = 0, absent = 0;
       attendanceRecords.forEach(rec => {
@@ -114,8 +119,9 @@ const getClassReport = async (req, res, next) => {
       return { ...s.toObject(), present, absent, total, rate: total > 0 ? Math.round((present / total) * 100) : 0 };
     });
 
-    const classAvgRate = studentStats.length > 0
-      ? Math.round(studentStats.reduce((s, x) => s + x.rate, 0) / studentStats.length) : 0;
+    const marked = studentStats.reduce((n, s) => n + s.total, 0);
+    const presentCount = studentStats.reduce((n, s) => n + s.present, 0);
+    const classAvgRate = marked ? Math.round(100 * presentCount / marked) : 0;
 
     res.json({
       success: true,
@@ -131,13 +137,13 @@ const getStudentReport = async (req, res, next) => {
     if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
 
     const attendanceRecords = await StudentAttendance.find({
-      class: student.classAssigned?._id,
+      vbsYear: student.vbsYear,
       'records.student': student._id,
-    }).sort({ date: 1 });
+    }).populate('class', 'name category').sort({ date: 1 });
 
     const history = attendanceRecords.map(rec => {
       const r = rec.records.find(r => r.student?.toString() === student._id.toString());
-      return { date: rec.date, status: r?.status || 'unknown', isModified: rec.isModified };
+      return { date: rec.date, class: rec.class, status: r?.status || 'unknown', isModified: rec.isModified };
     });
 
     const present = history.filter(h => h.status === 'present').length;
@@ -161,7 +167,7 @@ const getTeacherReport = async (req, res, next) => {
       .populate('classAssigned', 'name category').populate('user', 'userID name');
     if (!teacher) return res.status(404).json({ success: false, message: 'Teacher not found' });
 
-    const settings = await Settings.findOne({ isActive: true });
+    const settings = await Settings.findOne(req.query.vbsYear ? { year: Number(req.query.vbsYear) } : { isActive: true });
     const vbsYear = settings?.year;
 
     const [submissionHistory, ownAttendance] = await Promise.all([
@@ -200,7 +206,7 @@ const getVolunteerReport = async (req, res, next) => {
     const volunteer = await Volunteer.findById(req.params.volunteerId);
     if (!volunteer) return res.status(404).json({ success: false, message: 'Volunteer not found' });
 
-    const settings = await Settings.findOne({ isActive: true });
+    const settings = await Settings.findOne(req.query.vbsYear ? { year: Number(req.query.vbsYear) } : { isActive: true });
     const attendance = await VolunteerAttendance.find({ volunteer: volunteer._id, vbsYear: settings?.year }).sort({ date: 1 });
     const totalDays = settings?.dates?.startDate && settings?.dates?.endDate
       ? Math.round((new Date(settings.dates.endDate) - new Date(settings.dates.startDate)) / (1000 * 60 * 60 * 24)) + 1 : 0;
@@ -251,7 +257,7 @@ const getFullYearReport = async (req, res, next) => {
       return !cid || yearClassIds.has(cid);
     });
 
-    const allStudents = await Student.find({ vbsYear: year, isActive: true })
+    const allStudents = await Student.find({ vbsYear: year, ...reportStudents })
       .populate('classAssigned', 'name category').sort({ category: 1, studentId: 1 });
 
     const dateSet = new Set();
@@ -293,7 +299,7 @@ const getFullYearReport = async (req, res, next) => {
     const classData = allClasses.map(cls => {
       const cid = cls._id.toString();
       const classStudents = allStudents.filter(
-        s => s.classAssigned?._id?.toString() === cid || s.classAssigned?.toString() === cid
+        s => attendanceByClass[cid]?.[String(s._id)] || String(s.classAssigned?._id) === cid
       );
       const classAttMap = attendanceByClass[cid] || {};
 
@@ -301,6 +307,7 @@ const getFullYearReport = async (req, res, next) => {
         const sid = s._id.toString();
         const attByDate = classAttMap[sid] || {};
         const presentDays = vbsDates.filter(d => attByDate[d.ts] === 'present').length;
+        const recordedDays = Object.keys(attByDate).length;
         const attendanceRow = {};
         vbsDates.forEach(d => { attendanceRow[d.dateStr] = attByDate[d.ts] || ''; });
         return {
@@ -308,13 +315,13 @@ const getFullYearReport = async (req, res, next) => {
           gender: s.gender, category: s.category, village: s.village || '',
           contactNumber: s.contactNumber || '', parentName: s.parentName || '',
           schoolName: s.schoolName || '', attendance: attendanceRow,
-          totalPresent: presentDays, totalDays: vbsDates.length,
-          percentage: vbsDates.length > 0 ? Math.round((presentDays / vbsDates.length) * 100) : 0,
+          totalPresent: presentDays, totalDays: recordedDays,
+          percentage: recordedDays > 0 ? Math.round((presentDays / recordedDays) * 100) : 0,
         };
       });
 
       const totalPresent = studentsWithAtt.reduce((s, x) => s + x.totalPresent, 0);
-      const totalPossible = studentsWithAtt.length * vbsDates.length;
+      const totalPossible = studentsWithAtt.reduce((n, s) => n + s.totalDays, 0);
       return {
         classId: cid, className: cls.name, category: cls.category, capacity: cls.capacity,
         teacher: cls.teacher ? { name: cls.teacher.name, contact: cls.teacher.contactNumber } : null,
@@ -418,7 +425,7 @@ const getFullYearReport = async (req, res, next) => {
 const getVillageList = async (req, res, next) => {
   try {
     const { vbsYear } = req.query;
-    const filter = { isActive: true, village: { $exists: true, $ne: '' } };
+    const filter = { ...reportStudents, village: { $exists: true, $ne: '' } };
     if (vbsYear) filter.vbsYear = Number(vbsYear);
 
     const villages = await Student.aggregate([
@@ -441,7 +448,7 @@ const getVillageReport = async (req, res, next) => {
 
     const filter = {
       village: { $regex: `^${village.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
-      isActive: true,
+      ...reportStudents,
     };
     if (vbsYear) filter.vbsYear = Number(vbsYear);
 
@@ -487,7 +494,7 @@ const getCategoryReport = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Invalid category. Must be one of: ' + validCats.join(', ') });
     }
 
-    const filter = { category, isActive: true };
+    const filter = { category, ...reportStudents };
     if (vbsYear) filter.vbsYear = Number(vbsYear);
 
     const [students, classes] = await Promise.all([
@@ -536,7 +543,7 @@ const getStudentAttendanceReport = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Invalid category' });
     }
 
-    const filter = { category, isActive: true };
+    const filter = { category, ...reportStudents };
     if (vbsYear) filter.vbsYear = Number(vbsYear);
 
     const students = await Student.find(filter)
@@ -621,7 +628,7 @@ const getStudentAttendanceReport = async (req, res, next) => {
 const getReligionReport = async (req, res, next) => {
   try {
     const { vbsYear, religion } = req.query;
-    const baseFilter = { isActive: true };
+    const baseFilter = { ...reportStudents };
     if (vbsYear) baseFilter.vbsYear = Number(vbsYear);
 
     const religionDistrib = await Student.aggregate([

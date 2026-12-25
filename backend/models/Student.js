@@ -92,6 +92,9 @@ const studentSchema = new mongoose.Schema(
       ref: 'Class',
       default: null,
     },
+    classHistory: { type: [require('./ClassHistory')], default: undefined, select: false },
+    archivedAt: Date,
+    archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     isActive: { type: Boolean, default: true },
     vbsYear: { type: Number, required: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -117,7 +120,6 @@ studentSchema.pre('save', function (next) {
   next();
 });
 
-studentSchema.index({ studentId: 1 });
 studentSchema.index({ grade: 1, vbsYear: 1 });
 studentSchema.index({ category: 1, vbsYear: 1 });
 studentSchema.index({ classAssigned: 1 });

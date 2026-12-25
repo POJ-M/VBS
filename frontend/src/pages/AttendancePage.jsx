@@ -358,7 +358,7 @@ function TeacherMarkAttendance() {
   });
 
   const { data: classData, isLoading: loadingClass } = useQuery({
-    queryKey: ['my-class-full', user._id],
+    queryKey: ['my-class-full', user._id, date],
     queryFn: async () => {
       const { data: tData } = await teachersAPI.getAll();
       const teacher = tData.data?.find(t =>
@@ -367,7 +367,7 @@ function TeacherMarkAttendance() {
       );
       if (!teacher?.classAssigned?._id && !teacher?.classAssigned) return null;
       const classId = teacher.classAssigned?._id || teacher.classAssigned;
-      const { data: clsData } = await classesAPI.getOne(classId);
+      const { data: clsData } = await classesAPI.getOne(classId, { date });
       return { ...clsData.data, teacherName: teacher.name };
     },
   });
@@ -408,8 +408,8 @@ function TeacherMarkAttendance() {
   const windowOpen = windowData?.allowed && !windowStopped;
   const canSubmit = isToday && windowOpen && !alreadySubmitted;
 
-  const markedCount  = Object.keys(records).length;
-  const presentCount = Object.values(records).filter(v => v === 'present').length;
+  const markedCount  = students.filter(s => records[s._id]).length;
+  const presentCount = students.filter(s => records[s._id] === 'present').length;
   const unmarked     = students.length - markedCount;
   const markAll      = (status) => { const all = {}; students.forEach(s => { all[s._id] = status; }); setRecords(all); };
 
@@ -558,9 +558,9 @@ function TeacherMarkAttendance() {
                       ) : canSubmit ? (
                         <div style={{ display: 'flex', gap: 5 }}>
                           {['present', 'absent'].map(st => (
-                            <button key={st} onClick={() => setRecords(r => ({ ...r, [s._id]: st }))}
+                            <button key={st} aria-label={`${s.name} ${st}`} aria-pressed={records[s._id] === st} onClick={() => setRecords(r => ({ ...r, [s._id]: st }))}
                               style={{
-                                padding: '4px 10px', borderRadius: 7, border: 'none', cursor: 'pointer',
+                                minWidth: 44, minHeight: 44, padding: '4px 10px', borderRadius: 7, border: 'none', cursor: 'pointer',
                                 fontWeight: 700, fontSize: '0.75rem', transition: 'all 0.12s',
                                 background: currentStatus === st ? (st === 'present' ? '#16a34a' : '#dc2626') : 'var(--color-bg)',
                                 color: currentStatus === st ? 'white' : 'var(--color-text-secondary)',
@@ -582,12 +582,12 @@ function TeacherMarkAttendance() {
         {canSubmit && (
           <div style={{ padding: '12px 16px', borderTop: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
-              {unmarked > 0 ? <span style={{ color: '#d97706' }}>⚠️ {unmarked} unmarked → Absent</span> : <span style={{ color: '#16a34a' }}>✓ All {students.length} marked</span>}
+              {unmarked > 0 ? <span style={{ color: '#d97706' }}>⚠️ {unmarked} unmarked. Mark everyone before submitting.</span> : <span style={{ color: '#16a34a' }}>✓ All {students.length} marked</span>}
             </div>
             <button className="btn btn-primary" onClick={() => {
-              const recs = students.map(s => ({ studentId: s._id, status: records[s._id] || 'absent' }));
+              const recs = students.map(s => ({ studentId: s._id, status: records[s._id] }));
               submitMutation.mutate({ date, classId: classData._id, records: recs });
-            }} disabled={submitMutation.isPending}>
+            }} disabled={!students.length || unmarked > 0 || submitMutation.isPending}>
               {submitMutation.isPending ? <><div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Submitting...</> : <><Save size={15} /> Submit</>}
             </button>
           </div>
@@ -1098,7 +1098,7 @@ function AdminStudentAttendance() {
                       const classId = rec.class?._id?.toString();
                       const liveCount = classStudentCountMap[classId] ?? null;
                       const recordedCount = rec.records?.length ?? 0;
-                      const hasNewStudents = liveCount !== null && liveCount > recordedCount;
+                      const hasNewStudents = dateFilter === getTodayIST() && liveCount !== null && liveCount > recordedCount;
 
                       return (
                         <tr key={rec._id} style={{ background: hasNewStudents ? 'linear-gradient(135deg, #fffbeb, white)' : undefined }}>
@@ -1169,10 +1169,10 @@ function ModifyModal({ record, onClose }) {
   const [changes, setChanges] = useState({});
   const [reason, setReason] = useState('');
 
-  // Fetch the live class student list so newly-added students appear
+  // Only students eligible on the original roll date may be added.
   const { data: liveClassData, isLoading: loadingClass } = useQuery({
-    queryKey: ['class-full-modify', record.class?._id],
-    queryFn: () => classesAPI.getOne(record.class?._id).then(r => r.data?.data),
+    queryKey: ['class-full-modify', record.class?._id, record.date],
+    queryFn: () => classesAPI.getOne(record.class?._id, { date: record.date }).then(r => r.data?.data),
     enabled: !!record.class?._id,
   });
 
@@ -1354,7 +1354,7 @@ function ModifyModal({ record, onClose }) {
           )}
 
           <div className="form-group">
-            <label className="form-label">Reason (recommended)</label>
+            <label className="form-label">Reason (required)</label>
             <textarea
               className="form-textarea"
               rows={2}
@@ -1369,7 +1369,7 @@ function ModifyModal({ record, onClose }) {
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
           <button
             className="btn btn-primary"
-            disabled={totalChanges === 0 || modifyMutation.isPending}
+            disabled={!reason.trim() || totalChanges === 0 || modifyMutation.isPending}
             onClick={() => modifyMutation.mutate({
               changes: Object.entries(changes).map(([studentId, newStatus]) => ({ studentId, newStatus })),
               reason,
@@ -1466,8 +1466,8 @@ function AdminSubmitOnBehalf() {
   });
 
   const { data: classData } = useQuery({
-    queryKey: ['class-full', selectedClassId],
-    queryFn: () => classesAPI.getOne(selectedClassId).then(r => r.data?.data),
+    queryKey: ['class-full', selectedClassId, date, vbsYear],
+    queryFn: () => classesAPI.getOne(selectedClassId, { date }).then(r => r.data?.data),
     enabled: !!selectedClassId,
   });
 
@@ -1491,8 +1491,8 @@ function AdminSubmitOnBehalf() {
   const students = classData?.students || [];
   const alreadySubmitted = !!existingRecord;
   const markAll = (status) => { const all = {}; students.forEach(s => { all[s._id] = status; }); setRecords(all); };
-  const presentCount = Object.values(records).filter(v => v === 'present').length;
-  const markedCount  = Object.keys(records).length;
+  const presentCount = students.filter(s => records[s._id] === 'present').length;
+  const markedCount  = students.filter(s => records[s._id]).length;
 
   return (
     <div>
@@ -1566,7 +1566,7 @@ function AdminSubmitOnBehalf() {
                         <td>
                           <div style={{ display: 'flex', gap: 5 }}>
                             {['present', 'absent'].map(st => (
-                              <button key={st} onClick={() => setRecords(r => ({ ...r, [s._id]: st }))}
+                              <button key={st} aria-label={`${s.name} ${st}`} aria-pressed={records[s._id] === st} onClick={() => setRecords(r => ({ ...r, [s._id]: st }))}
                                 style={{
                                   padding: '4px 12px', borderRadius: 7, border: 'none', cursor: 'pointer',
                                   fontWeight: 600, fontSize: '0.78rem', transition: 'all 0.12s',
@@ -1584,8 +1584,8 @@ function AdminSubmitOnBehalf() {
                 </table>
               </div>
               <div style={{ padding: '14px 18px', borderTop: '1px solid var(--color-border)', display: 'flex', justifyContent: 'flex-end' }}>
-                <button className="btn btn-primary" disabled={submitMutation.isPending} onClick={() => {
-                  const recs = students.map(s => ({ studentId: s._id, status: records[s._id] || 'absent' }));
+                <button className="btn btn-primary" disabled={markedCount !== students.length || submitMutation.isPending} onClick={() => {
+                  const recs = students.map(s => ({ studentId: s._id, status: records[s._id] }));
                   submitMutation.mutate({ date, classId: selectedClassId, records: recs });
                 }}>
                   {submitMutation.isPending ? 'Submitting...' : <><Save size={15} /> Submit</>}
@@ -1627,8 +1627,8 @@ function EditorStudentAttendance() {
   });
 
   const { data: classData } = useQuery({
-    queryKey: ['class-full', selectedClassId],
-    queryFn: () => classesAPI.getOne(selectedClassId).then(r => r.data?.data),
+    queryKey: ['class-full', selectedClassId, date, vbsYear],
+    queryFn: () => classesAPI.getOne(selectedClassId, { date }).then(r => r.data?.data),
     enabled: !!selectedClassId,
   });
 
@@ -1656,8 +1656,8 @@ function EditorStudentAttendance() {
   const windowOpen = windowData?.allowed && !windowStopped;
   const canSubmit = isToday && windowOpen && !alreadySubmitted && !!selectedClassId;
 
-  const presentCount = Object.values(records).filter(v => v === 'present').length;
-  const markedCount  = Object.keys(records).length;
+  const presentCount = students.filter(s => records[s._id] === 'present').length;
+  const markedCount  = students.filter(s => records[s._id]).length;
   const unmarked     = students.length - markedCount;
   const markAll = (status) => { const all = {}; students.forEach(s => { all[s._id] = status; }); setRecords(all); };
 
@@ -1812,9 +1812,9 @@ function EditorStudentAttendance() {
                             ) : canSubmit ? (
                               <div style={{ display: 'flex', gap: 5 }}>
                                 {['present', 'absent'].map(st => (
-                                  <button key={st} onClick={() => setRecords(r => ({ ...r, [s._id]: st }))}
+                                  <button key={st} aria-label={`${s.name} ${st}`} aria-pressed={records[s._id] === st} onClick={() => setRecords(r => ({ ...r, [s._id]: st }))}
                                     style={{
-                                      padding: '4px 10px', borderRadius: 7, border: 'none', cursor: 'pointer',
+                                      minWidth: 44, minHeight: 44, padding: '4px 10px', borderRadius: 7, border: 'none', cursor: 'pointer',
                                       fontWeight: 700, fontSize: '0.75rem', transition: 'all 0.12s',
                                       background: currentStatus === st ? (st === 'present' ? '#16a34a' : '#dc2626') : 'var(--color-bg)',
                                       color: currentStatus === st ? 'white' : 'var(--color-text-secondary)',
@@ -1840,17 +1840,17 @@ function EditorStudentAttendance() {
                 <div style={{ padding: '12px 16px', borderTop: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                   <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
                     {unmarked > 0
-                      ? <span style={{ color: '#d97706' }}>⚠️ {unmarked} unmarked → will be marked Absent</span>
+                      ? <span style={{ color: '#d97706' }}>⚠️ {unmarked} unmarked. Mark everyone before submitting.</span>
                       : <span style={{ color: '#16a34a' }}>✓ All {students.length} marked</span>
                     }
                   </div>
                   <button
                     className="btn btn-primary"
                     onClick={() => {
-                      const recs = students.map(s => ({ studentId: s._id, status: records[s._id] || 'absent' }));
+                      const recs = students.map(s => ({ studentId: s._id, status: records[s._id] }));
                       submitMutation.mutate({ date, classId: selectedClassId, records: recs });
                     }}
-                    disabled={submitMutation.isPending}
+                    disabled={unmarked > 0 || submitMutation.isPending}
                   >
                     {submitMutation.isPending
                       ? <><div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Submitting...</>

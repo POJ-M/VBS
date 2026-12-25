@@ -50,7 +50,7 @@ const runReminder = async () => {
       isActive: true,
       classAssigned: { $ne: null },
       user: { $ne: null },
-    }).populate('classAssigned', 'name').populate('user', '_id name');
+    }).populate('classAssigned', 'name archivedAt year').populate('user', '_id name');
 
     if (!teachers.length) return;
 
@@ -63,7 +63,7 @@ const runReminder = async () => {
     const remindPromises = teachers
       .filter(t => {
         const classId = t.classAssigned?._id?.toString() || t.classAssigned?.toString();
-        return classId && !submittedClassIds.has(classId);
+        return classId && !t.classAssigned.archivedAt && t.classAssigned.year === settings.year && !submittedClassIds.has(classId);
       })
       .map(t => {
         const userId = t.user?._id || t.user;

@@ -18,7 +18,7 @@ const getDashboardStats = async (req, res, next) => {
       return res.status(500).json({ success: false, message: 'Model loading error — please restart the server' });
     }
 
-    const settings = await Settings.findOne({ isActive: true });
+    const settings = await Settings.findOne(req.query.vbsYear ? { year: Number(req.query.vbsYear) } : { isActive: true });
     const vbsYear = settings?.year;
 
     if (!vbsYear) {
@@ -48,7 +48,7 @@ const getDashboardStats = async (req, res, next) => {
       Student.countDocuments({ vbsYear, category: 'Inter', isActive: true }),
       Teacher.countDocuments({ isActive: true }),
       Volunteer.countDocuments({ isActive: true }),
-      Class.countDocuments({ year: vbsYear }),
+      Class.countDocuments({ year: vbsYear, archivedAt: null }),
       StudentAttendance.find({ date: todayIST, vbsYear }),
       StagingStudent.countDocuments(),
       StagingTeacher.countDocuments(),
@@ -58,7 +58,7 @@ const getDashboardStats = async (req, res, next) => {
     const totalPresent = todayStudentAttendance.reduce((sum, a) => sum + a.records.filter(r => r.status === 'present').length, 0);
     const totalRecords = todayStudentAttendance.reduce((sum, a) => sum + a.records.length, 0);
 
-    const allClasses = await Class.find({ year: vbsYear });
+    const allClasses = await Class.find({ year: vbsYear, archivedAt: null });
     const submittedIds = todayStudentAttendance.map(a => a.class?.toString());
     const pendingClasses = allClasses.filter(c => !submittedIds.includes(c._id.toString()));
 

@@ -1,6 +1,7 @@
 const { StudentAttendance } = require('../models/Attendance');
 const Student = require('../models/Student');
 const Class = require('../models/Class');
+const { validateMarks, checkRoster, dayOf, invalid, destination } = require('../services/enrollmentService');
 const { Teacher } = require('../models/TeacherVolunteer');
 const {
   checkAttendanceWindow,
@@ -56,7 +57,8 @@ const submitStudentAttendance = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'date, classId, and records are required' });
     }
 
-    const attendanceDate = normalizeToISTMidnight(date);
+    const attendanceDate = dayOf(date);
+    const ids = validateMarks(records, 'status');
 
     // Validate not in future (compare IST dates)
     const todayIST = normalizeToISTMidnight(new Date());
@@ -125,8 +127,8 @@ const submitStudentAttendance = async (req, res, next) => {
       }
     }
 
-    const cls = await Class.findById(classId);
-    if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
+    const cls = await destination(classId, scheduleCheck.vbsYear);
+    await checkRoster(cls, attendanceDate, ids, true);
 
     const attendance = await StudentAttendance.create({
       date: attendanceDate,
@@ -134,8 +136,8 @@ const submitStudentAttendance = async (req, res, next) => {
       vbsYear: scheduleCheck.vbsYear,
       submittedBy: req.user._id,
       submittedByName: req.user.name,
-      // Mark editor submissions clearly
-      submittedByRole: req.user.role === 'admin' ? 'admin' : 'teacher',
+      submittedByRole: req.user.role,
+      rosterChecked: true,
       records: records.map((r) => ({ student: r.studentId, status: r.status })),
     });
 
@@ -153,7 +155,7 @@ const submitStudentAttendance = async (req, res, next) => {
     if (err.code === 11000) {
       return res.status(400).json({
         success: false,
-        message: 'Attendance already exists for this date and class',
+        message: 'Attendance already exists for this class or student on this date',
       });
     }
     next(err);
@@ -170,54 +172,35 @@ const modifyStudentAttendance = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'No changes provided' });
     }
 
-    const attendance = await StudentAttendance.findById(req.params.id)
-      .populate('records.student', 'name studentId');
+    validateMarks(changes, 'newStatus');
+    if (typeof reason !== 'string' || !reason.trim()) invalid('Provide a correction reason');
+    const attendance = await StudentAttendance.findById(req.params.id);
     if (!attendance) {
       return res.status(404).json({ success: false, message: 'Attendance record not found' });
     }
 
-    const auditChanges = [];
-
-    for (const change of changes) {
-    const record = attendance.records.find(
-      (r) =>
-        r.student?._id?.toString() === change.studentId ||
-        r.student?.toString() === change.studentId
-    );
-  
-    if (!record) {
-      // Student was added to the class AFTER attendance was submitted.
-      // Insert them as a new record entry.
-      const Student = require('../models/Student');
-      const studentDoc = await Student.findById(change.studentId)
-        .select('name studentId');
-  
-      attendance.records.push({
-        student: change.studentId,
-        status: change.newStatus,
-      });
-  
-      auditChanges.push({
-        entityId: change.studentId,
-        entityName: studentDoc?.name || 'Unknown (new student)',
-        previousStatus: 'not_recorded',
-        newStatus: change.newStatus,
-      });
-      continue;
+    // Correct existing historical marks even after transfer or archival. Only
+    // newly added rows must be eligible on the roll date.
+    const byId = new Map(attendance.records.map(r => [String(r.student), r]));
+    const additions = new Set(changes.map(c => c.studentId).filter(id => !byId.has(id)));
+    if (additions.size) {
+      const cls = await destination(attendance.class, attendance.vbsYear);
+      await checkRoster(cls, attendance.date, additions, false);
+      attendance.rosterChecked = true;
     }
-  
-    const previousStatus = record.status;
-    if (previousStatus === change.newStatus) continue;
-  
-    auditChanges.push({
-      entityId: record.student?._id?.toString() || record.student?.toString(),
-      entityName: record.student?.name || 'Unknown',
-      previousStatus,
-      newStatus: change.newStatus,
-    });
-  
-    record.status = change.newStatus;
-  }
+    const people = await Student.find({ _id: { $in: changes.map(c => c.studentId) } }).select('name');
+    const names = new Map(people.map(s => [String(s._id), s.name]));
+    const auditChanges = [];
+    for (const { studentId, newStatus } of changes) {
+      const row = byId.get(studentId);
+      if (row?.status === newStatus) continue;
+      auditChanges.push({
+        entityId: studentId, entityName: names.get(studentId) || 'Unknown',
+        previousStatus: row?.status || 'not_recorded', newStatus,
+      });
+      if (row) row.status = newStatus;
+      else attendance.records.push({ student: studentId, status: newStatus });
+    }
 
     if (auditChanges.length === 0) {
       return res.status(400).json({ success: false, message: 'No actual changes detected' });
@@ -233,6 +216,7 @@ const modifyStudentAttendance = async (req, res, next) => {
     });
 
     await attendance.save();
+    await attendance.populate('records.student', 'name studentId');
 
     res.json({
       success: true,
@@ -279,7 +263,7 @@ const getTodaySummary = async (req, res, next) => {
       StudentAttendance.find({ date: todayIST, ...yearFilter })
         .populate('class', 'name category')
         .populate('submittedBy', 'name'),
-      Class.find(activeYear ? { year: activeYear } : {}),
+      Class.find({ archivedAt: null, ...(activeYear ? { year: activeYear } : {}) }),
     ]);
 
     const submittedClassIds = submitted.map((s) => s.class?._id?.toString());

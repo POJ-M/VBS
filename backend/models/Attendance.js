@@ -38,16 +38,32 @@ const studentAttendanceSchema = new mongoose.Schema(
     vbsYear:         { type: Number, required: true },
     submittedBy:     { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     submittedByName: { type: String },
-    submittedByRole: { type: String, enum: ['teacher', 'admin'] },
-    records:         [attendanceRecordSchema],
+    submittedByRole: { type: String, enum: ['teacher', 'admin', 'editor'] },
+    rosterChecked: Boolean,
+    records: {
+      type: [attendanceRecordSchema],
+      validate: {
+        validator(rows) {
+          return !this.rosterChecked || (rows.length > 0 &&
+            new Set(rows.map(row => String(row.student))).size === rows.length);
+        },
+        message: 'Each student must be recorded exactly once',
+      },
+    },
     isModified:      { type: Boolean, default: false },
     modificationHistory: [modificationEntrySchema],
     deletedAt:       { type: Date },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 // FIXED: Added missing indexes for frequent query patterns
+// Legacy rolls can contain conflicts. Never rewrite them or block index creation.
+// New rolls also check legacy marks in the dated roster before writing.
+studentAttendanceSchema.index(
+  { vbsYear: 1, date: 1, 'records.student': 1 },
+  { unique: true, partialFilterExpression: { rosterChecked: true } }
+);
 studentAttendanceSchema.index({ date: 1, class: 1 }, { unique: true });
 studentAttendanceSchema.index({ date: 1, vbsYear: 1 });
 studentAttendanceSchema.index({ class: 1, vbsYear: 1 });

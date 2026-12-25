@@ -25,7 +25,7 @@ const toISTDateTimeStr = (date) => {
 // @access  Teacher (own class), Admin
 const getTeacherExportData = async (req, res, next) => {
   try {
-    const settings = await Settings.findOne({ isActive: true });
+    let settings = await Settings.findOne({ isActive: true });
     if (!settings) return res.status(400).json({ success: false, message: 'No active VBS year' });
 
     let classId = req.query.classId;
@@ -39,14 +39,15 @@ const getTeacherExportData = async (req, res, next) => {
 
     if (!classId) return res.status(400).json({ success: false, message: 'classId is required' });
 
-    const [cls, students, attendanceRecords, teacher] = await Promise.all([
-      Class.findById(classId),
+    const cls = await Class.findById(classId);
+    if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
+    if (cls.year !== settings.year) settings = await Settings.findOne({ year: cls.year });
+    if (!settings) return res.status(404).json({ success: false, message: 'VBS year not found' });
+    const [students, attendanceRecords, teacher] = await Promise.all([
       Student.find({ classAssigned: classId, isActive: true }).sort({ name: 1 }),
       StudentAttendance.find({ class: classId, vbsYear: settings.year }).sort({ date: 1 }),
       Teacher.findOne({ classAssigned: classId }).populate('user', 'name'),
     ]);
-
-    if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
 
     // Build attendance matrix: student × day
     const attendanceMap = {};
@@ -65,7 +66,14 @@ const getTeacherExportData = async (req, res, next) => {
       dayLabel: `Day ${attendanceRecords.indexOf(r) + 1}`,
     }));
 
-    const studentsWithAttendance = students.map((s, idx) => {
+    // Former students belong on attendance grids only. Never add their
+    // contact or family details to a teacher's current student directory.
+    const current = new Set(students.map(s => String(s._id)));
+    const past = await Student.find({
+      _id: { $in: Object.keys(attendanceMap).filter(id => !current.has(id)) },
+      vbsYear: cls.year,
+    }).select('name grade studentId').sort({ name: 1 });
+    const studentsWithAttendance = students.concat(past).map((s, idx) => {
       const att = attendanceMap[s._id.toString()] || {};
       const presentDays = Object.values(att).filter(v => v === 'present').length;
       return {
@@ -83,8 +91,8 @@ const getTeacherExportData = async (req, res, next) => {
         schoolName: s.schoolName,
         attendance: att,
         totalPresent: presentDays,
-        totalDays: vbsDates.length,
-        percentage: vbsDates.length > 0 ? Math.round((presentDays / vbsDates.length) * 100) : 0,
+        totalDays: Object.keys(att).length,
+        percentage: Object.keys(att).length ? Math.round((presentDays / Object.keys(att).length) * 100) : 0,
       };
     });
 
@@ -99,7 +107,8 @@ const getTeacherExportData = async (req, res, next) => {
         teacher: teacher ? { name: teacher.name } : null,
         totalStudents: students.length,
         vbsDates,
-        students: studentsWithAttendance,
+        students: studentsWithAttendance.slice(0, students.length),
+        attendanceStudents: studentsWithAttendance,
         generatedAt: toISTDateTimeStr(new Date()),
         generatedBy: req.user.name,
       },
