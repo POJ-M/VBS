@@ -466,10 +466,10 @@ export function SettingsPage() {
 
   const activateMut = useMutation({
     mutationFn: settingsAPI.activate,
-    onSuccess: (_, id) => {
-      qc.invalidateQueries(['all-settings']); refreshYears();
-      const activated = allSettings?.find(s => s._id === id);
-      if (activated) setActiveYear(activated);
+    onSuccess: (res) => {
+      setActiveYear(res.data.data);
+      refreshYears();
+      qc.invalidateQueries();
       toast.success('Year activated');
     },
   });
@@ -735,7 +735,7 @@ export function SettingsPage() {
                   <div className="form-grid">
                     <div className="form-group">
                       <label className="form-label">Year <span className="required">*</span></label>
-                      <input className="form-input" type="number" value={form.year || ''} onChange={e => setForm({ ...form, year: e.target.value })} />
+                      <input className="form-input" type="number" disabled={!!editSettings?._id} value={form.year || ''} onChange={e => setForm({ ...form, year: e.target.value })} />
                     </div>
                     <div className="form-group" style={{ gridColumn: '1/-1' }}>
                       <label className="form-label">VBS Title <span className="required">*</span></label>

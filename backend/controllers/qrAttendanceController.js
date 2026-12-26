@@ -120,6 +120,10 @@ const createQRSession = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'No active VBS year configured' });
     }
 
+    if (req.body.vbsYear !== undefined && Number(req.body.vbsYear) !== settings.year) {
+      return res.status(409).json({ success: false, message: 'Select the active VBS year and try again' });
+    }
+
     const attendanceDate = normalizeToISTMidnight(date);
 
     const startDate = normalizeToISTMidnight(settings.dates.startDate);
@@ -277,6 +281,58 @@ const deactivateQRSession = async (req, res, next) => {
   }
 };
 
+const { workflow, fail } = require('../services/workflow');
+
+function saveScan({ session, teacher, status, arrivalTime, arrivalTimeFull, now, user, manual }) {
+  return workflow('qr', async undo => {
+    const live = await QRSession.findById(session._id);
+    if (!live || (!manual && (!live.isActive || live.expiresAt <= new Date()))) fail('Session unavailable');
+    if (!await Settings.exists({ isActive: true, year: live.vbsYear })) fail('This session belongs to another year');
+    if (!await Teacher.exists({ _id: teacher._id, isActive: true })) fail('Teacher unavailable');
+    const before = live.scans.map(scan => scan.toObject());
+    const others = before.filter(scan => String(scan.teacher) !== teacher.id);
+    if (!manual && others.length !== before.length) fail('Attendance already scanned');
+    const scan = {
+      teacher: teacher._id, teacherName: teacher.name, scannedAt: now,
+      status, arrivalTime, scannedAtTimeStr: arrivalTimeFull,
+    };
+    const key = { date: live.date, teacher: teacher._id };
+    const existing = await TeacherAttendance.findOne(key);
+    if (existing && existing.vbsYear !== live.vbsYear) fail('Attendance belongs to another year');
+
+    const saved = await QRSession.findOneAndUpdate(
+      { _id: live._id, updatedAt: live.updatedAt },
+      { $set: { scans: [...others, scan] } }, { new: true, runValidators: true }
+    );
+    if (!saved) fail('Session changed. Please retry.');
+    undo(() => QRSession.updateOne({ _id: live._id, updatedAt: saved.updatedAt }, { $set: { scans: before } }));
+
+    const cutoff = status === 'late' && live.onTimeUntilTimeStr
+      ? ' (on-time cutoff was ' + live.onTimeUntilTimeStr + ')' : '';
+    const remarks = manual ? 'Manually marked by admin via QR session at ' + arrivalTimeFull
+      : 'Marked via QR scan at ' + arrivalTimeFull + cutoff;
+    if (!existing) {
+      await TeacherAttendance.create({
+        ...key, vbsYear: live.vbsYear, status, arrivalTime, remarks, markedBy: user._id, markedByName: user.name,
+      });
+      return;
+    }
+    const history = {
+      modifiedBy: user._id, modifiedByName: user.name, modifiedAt: now, reason: remarks,
+      changes: [{
+        entityId: teacher.id, entityName: teacher.name, previousStatus: existing.status, newStatus: status,
+        previousArrivalTime: existing.arrivalTime, newArrivalTime: arrivalTime,
+      }],
+    };
+    const result = await TeacherAttendance.updateOne(
+      { _id: existing._id, updatedAt: existing.updatedAt },
+      { $set: { status, arrivalTime, remarks, isModified: true }, $push: { modificationHistory: history } },
+      { runValidators: true }
+    );
+    if (!result.matchedCount) fail('Attendance changed. Please retry.');
+  });
+}
+
 // ─── @desc  Teacher scans QR code ─────────────────────────────────
 // @route POST /api/qr-attendance/scan
 // @access Teacher
@@ -350,61 +406,7 @@ const scanQRCode = async (req, res, next) => {
           isLate: status === 'late',
         };
 
-    session.scans.push({
-      teacher: teacher._id,
-      teacherName: teacher.name,
-      scannedAt: now,
-      status,
-      arrivalTime,
-      scannedAtTimeStr: arrivalTimeFull,
-    });
-    await session.save();
-
-    // ── Upsert TeacherAttendance record ───────────────────────────
-    const existing = await TeacherAttendance.findOne({
-      date: session.date,
-      teacher: teacher._id,
-    });
-
-    if (existing) {
-      const previousStatus = existing.status;
-      existing.status = status;
-      existing.arrivalTime = arrivalTime;
-      existing.remarks = `Marked via QR scan at ${arrivalTimeFull}${
-        status === 'late' && session.onTimeUntilTimeStr
-          ? ` (on-time cutoff was ${session.onTimeUntilTimeStr})`
-          : ''
-      }`;
-      existing.isModified = true;
-      existing.modificationHistory.push({
-        modifiedBy: req.user._id,
-        modifiedByName: req.user.name,
-        modifiedAt: now,
-        changes: [{
-          entityId: teacher._id.toString(),
-          entityName: teacher.name,
-          previousStatus,
-          newStatus: status,
-        }],
-        reason: `QR scan at ${arrivalTimeFull}`,
-      });
-      await existing.save();
-    } else {
-      await TeacherAttendance.create({
-        date: session.date,
-        teacher: teacher._id,
-        vbsYear: session.vbsYear,
-        status,
-        arrivalTime,
-        remarks: `Marked via QR scan at ${arrivalTimeFull}${
-          status === 'late' && session.onTimeUntilTimeStr
-            ? ` (on-time cutoff was ${session.onTimeUntilTimeStr})`
-            : ''
-        }`,
-        markedBy: req.user._id,
-        markedByName: req.user.name,
-      });
-    }
+    await saveScan({ session, teacher, status, arrivalTime, arrivalTimeFull, now, user: req.user });
 
     // ── Build response message ────────────────────────────────────
     let message;
@@ -466,56 +468,7 @@ const adminScanForTeacher = async (req, res, next) => {
     const arrivalTime = overrideTime || getISTTimeString(now);
     const arrivalTimeFull = getISTTimeStringFull(now);
 
-    // Remove previous scan for this teacher (admin override)
-    session.scans = session.scans.filter(
-      (s) => s.teacher?.toString() !== teacher._id.toString()
-    );
-    session.scans.push({
-      teacher: teacher._id,
-      teacherName: teacher.name,
-      scannedAt: now,
-      status,
-      arrivalTime,
-      scannedAtTimeStr: arrivalTimeFull,
-    });
-    await session.save();
-
-    const existing = await TeacherAttendance.findOne({
-      date: session.date,
-      teacher: teacher._id,
-    });
-
-    if (existing) {
-      const previousStatus = existing.status;
-      existing.status = status;
-      existing.arrivalTime = arrivalTime;
-      existing.remarks = `Manually marked by admin via QR session at ${arrivalTimeFull}`;
-      existing.isModified = true;
-      existing.modificationHistory.push({
-        modifiedBy: req.user._id,
-        modifiedByName: req.user.name,
-        modifiedAt: now,
-        changes: [{
-          entityId: teacher._id.toString(),
-          entityName: teacher.name,
-          previousStatus,
-          newStatus: status,
-        }],
-        reason: 'Admin manual mark via QR session',
-      });
-      await existing.save();
-    } else {
-      await TeacherAttendance.create({
-        date: session.date,
-        teacher: teacher._id,
-        vbsYear: session.vbsYear,
-        status,
-        arrivalTime,
-        remarks: `Manually marked by admin via QR session at ${arrivalTimeFull}`,
-        markedBy: req.user._id,
-        markedByName: req.user.name,
-      });
-    }
+    await saveScan({ session, teacher, status, arrivalTime, arrivalTimeFull, now, user: req.user, manual: true });
 
     res.json({
       success: true,

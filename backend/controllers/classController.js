@@ -1,3 +1,4 @@
+const { saveAssignment, removeAssignment } = require('../services/teacherAssignment');
 const { literal, pick } = require('../middleware/validate');
 const { roster, invalid } = require('../services/enrollmentService');
 const Class = require('../models/Class');
@@ -70,18 +71,14 @@ const createClass = async (req, res, next) => {
     const year = req.body.year || settings?.year;
     if (!year) return res.status(400).json({ success: false, message: 'No active VBS year' });
 
-    const cls = await Class.create({ ...pick(req.body, 'name category description capacity teacher'), year, createdBy: req.user._id });
+    const cls = await saveAssignment(Class, null, { ...pick(req.body, 'name category description capacity teacher'), year, createdBy: req.user._id });
     res.status(201).json({ success: true, message: 'Class created', data: cls });
   } catch (err) { next(err); }
 };
 
 const updateClass = async (req, res, next) => {
   try {
-    const { name, category, capacity, description, teacher } = req.body;
-    const cls = await Class.findOneAndUpdate({ _id: req.params.id, archivedAt: null },
-      { name, category, capacity, description, teacher }, { new: true, runValidators: true })
-      .populate('teacher', 'name');
-    if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
+    const cls = await saveAssignment(Class, req.params.id, pick(req.body, 'name category description capacity teacher'));
     res.json({ success: true, message: 'Class updated', data: cls });
   } catch (err) { next(err); }
 };
@@ -95,9 +92,7 @@ const deleteClass = async (req, res, next) => {
         message: `Cannot delete class. ${studentsInClass} students are still assigned.`,
       });
     }
-    const cls = await Class.findOneAndUpdate({ _id: req.params.id, archivedAt: null },
-      { isActive: false, archivedAt: new Date(), archivedBy: req.user._id });
-    if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
+    await removeAssignment(Class, req.params.id, req.user._id);
     res.json({ success: true, message: 'Class archived' });
   } catch (err) { next(err); }
 };

@@ -814,7 +814,7 @@ function AdminQRGenerator({ vbsYear, activeSettings }) {
 
   const createMut = useMutation({
     mutationFn: () => qrAPI.createSession({
-      date, label, expiryMinutes,
+      date, label, expiryMinutes, vbsYear,
       windowStartTime: timeWindowConfig.windowStartTime || undefined,
       onTimeUntilTime: timeWindowConfig.onTimeUntilTime || undefined,
     }),
@@ -1402,7 +1402,7 @@ export default function QRAttendancePage() {
       )}
 
       {isTeacher && <TeacherQRScanner />}
-      {isAdmin && tab === 'generate' && <AdminQRGenerator vbsYear={vbsYear} activeSettings={activeSettings} />}
+      {isAdmin && tab === 'generate' && <AdminQRGenerator key={vbsYear} vbsYear={vbsYear} activeSettings={activeSettings} />}
       {isAdmin && tab === 'history'  && <QRSessionHistory vbsYear={vbsYear} activeSettings={activeSettings} />}
     </div>
   );

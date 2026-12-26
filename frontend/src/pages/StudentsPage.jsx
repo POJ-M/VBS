@@ -713,7 +713,7 @@ export default function StudentsPage() {
   });
 
   const createMut = useMutation({
-    mutationFn: data => studentsAPI.create(data),
+    mutationFn: data => studentsAPI.create({ ...data, vbsYear }),
     onSuccess: res => {
       qc.invalidateQueries(['students']);
       qc.invalidateQueries(['all-students-allocation']);

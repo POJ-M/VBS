@@ -71,15 +71,4 @@ const settingsSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Ensure only one active year
-settingsSchema.pre('save', async function (next) {
-  if (this.isActive && this.isModified('isActive')) {
-    await this.constructor.updateMany(
-      { _id: { $ne: this._id }, isActive: true },
-      { isActive: false }
-    );
-  }
-  next();
-});
-
 module.exports = mongoose.model('Settings', settingsSchema);

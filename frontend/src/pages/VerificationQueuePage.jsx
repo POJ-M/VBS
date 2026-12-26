@@ -1,3 +1,4 @@
+import { useActiveYear } from '../contexts/ActiveYearContext';
 import React, { useState, useRef, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -261,6 +262,7 @@ function BulkActionsBar({ type, count, onBulkApprove, loading }) {
 // ─── Main Page ────────────────────────────────────────────────────
 export default function VerificationQueuePage() {
   const qc = useQueryClient();
+  const { vbsYear } = useActiveYear();
   const [activeTab, setActiveTab] = useState('students');
   // FIX 6: Track which IDs are being processed to prevent double-clicks
   const processingIds = useRef(new Set());
@@ -285,8 +287,9 @@ export default function VerificationQueuePage() {
 
   // ── Queries ────────────────────────────────────────────────────
   const { data: stagingStudents, isLoading: loadingStudents } = useQuery({
-    queryKey: ['staging-students'],
-    queryFn: () => studentsAPI.getStaging(),
+    queryKey: ['staging-students', vbsYear],
+    enabled: !!vbsYear,
+    queryFn: () => studentsAPI.getStaging({ vbsYear }),
     select: d => d.data?.data || [],
   });
   const { data: stagingTeachers, isLoading: loadingTeachers } = useQuery({
@@ -344,7 +347,7 @@ export default function VerificationQueuePage() {
     onSuccess: (res) => {
       const { approved = [], failed = [] } = res.data?.data || {};
       if (approved.length) toast.success(`${approved.length} students approved!`);
-      if (failed.length) toast.error(`${failed.length} failed to approve`);
+      if (failed.length) toast.error(`${failed.length} failed. ${failed[0].reason}`);
       invalidate();
     },
     onError: (err) => toast.error(err.response?.data?.message || 'Bulk approval failed'),
@@ -355,7 +358,7 @@ export default function VerificationQueuePage() {
     onSuccess: (res) => {
       const { approved = [], failed = [] } = res.data?.data || {};
       if (approved.length) toast.success(`${approved.length} teachers approved!`);
-      if (failed.length) toast.error(`${failed.length} failed`);
+      if (failed.length) toast.error(`${failed.length} failed. ${failed[0].reason}`);
       invalidate();
     },
     onError: (err) => toast.error(err.response?.data?.message || 'Bulk approval failed'),
@@ -366,7 +369,7 @@ export default function VerificationQueuePage() {
     onSuccess: (res) => {
       const { approved = [], failed = [] } = res.data?.data || {};
       if (approved.length) toast.success(`${approved.length} volunteers approved!`);
-      if (failed.length) toast.error(`${failed.length} failed`);
+      if (failed.length) toast.error(`${failed.length} failed. ${failed[0].reason}`);
       invalidate();
     },
     onError: (err) => toast.error(err.response?.data?.message || 'Bulk approval failed'),

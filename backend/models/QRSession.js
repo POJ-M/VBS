@@ -61,7 +61,7 @@ const qrSessionSchema = new mongoose.Schema(
         teacher:     { type: mongoose.Schema.Types.ObjectId, ref: 'Teacher' },
         teacherName: String,
         scannedAt:   { type: Date, default: Date.now },
-        status:      { type: String, enum: ['present', 'late'], default: 'present' },
+        status:      { type: String, enum: ['present', 'late', 'absent', 'leave'], default: 'present' },
         arrivalTime: String,
         // Store the raw IST time string for audit
         scannedAtTimeStr: String,

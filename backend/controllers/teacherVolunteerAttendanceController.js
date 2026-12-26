@@ -41,7 +41,7 @@ const getTeacherAttendance = async (req, res, next) => {
 const submitTeacherAttendance = async (req, res, next) => {
   try {
     const { date, records, reason } = req.body;
-    if (!date || !records?.length) {
+    if (!date || !Array.isArray(records) || !records.length) {
       return res.status(400).json({ success: false, message: 'date and records are required' });
     }
 
@@ -57,15 +57,31 @@ const submitTeacherAttendance = async (req, res, next) => {
       return res.status(400).json({ success: false, message: scheduleCheck.message });
     }
 
+    if (req.body.vbsYear !== undefined && Number(req.body.vbsYear) !== scheduleCheck.vbsYear) {
+      return res.status(409).json({ success: false, message: 'Select the active VBS year and try again' });
+    }
+
     const results = { created: [], updated: [], failed: [] };
 
+    const active = new Set((await Teacher.find({ isActive: true }).select('_id')).map(doc => doc.id));
+    const seen = new Set();
     for (const r of records) {
+      const id = r?.teacherId;
+      if (!active.has(id) || seen.has(id)) {
+        results.failed.push({ teacherId: id, reason: seen.has(id) ? 'Repeated entry' : 'Active teacher not found' });
+        continue;
+      }
+      seen.add(id);
       try {
         const existing = await TeacherAttendance.findOne({
           date: attendanceDate,
           teacher: r.teacherId,
         });
 
+        if (existing && existing.vbsYear !== scheduleCheck.vbsYear) {
+          results.failed.push({ teacherId: id, reason: 'Attendance belongs to another year' });
+          continue;
+        }
         if (existing) {
           // Editor cannot modify existing records
           if (req.user.role === 'editor') {
@@ -208,7 +224,7 @@ const getVolunteerAttendance = async (req, res, next) => {
 const submitVolunteerAttendance = async (req, res, next) => {
   try {
     const { date, records, reason } = req.body;
-    if (!date || !records?.length) {
+    if (!date || !Array.isArray(records) || !records.length) {
       return res.status(400).json({ success: false, message: 'date and records are required' });
     }
 
@@ -224,15 +240,31 @@ const submitVolunteerAttendance = async (req, res, next) => {
       return res.status(400).json({ success: false, message: scheduleCheck.message });
     }
 
+    if (req.body.vbsYear !== undefined && Number(req.body.vbsYear) !== scheduleCheck.vbsYear) {
+      return res.status(409).json({ success: false, message: 'Select the active VBS year and try again' });
+    }
+
     const results = { created: [], updated: [], failed: [] };
 
+    const active = new Set((await Volunteer.find({ isActive: true }).select('_id')).map(doc => doc.id));
+    const seen = new Set();
     for (const r of records) {
+      const id = r?.volunteerId;
+      if (!active.has(id) || seen.has(id)) {
+        results.failed.push({ volunteerId: id, reason: seen.has(id) ? 'Repeated entry' : 'Active volunteer not found' });
+        continue;
+      }
+      seen.add(id);
       try {
         const existing = await VolunteerAttendance.findOne({
           date: attendanceDate,
           volunteer: r.volunteerId,
         });
 
+        if (existing && existing.vbsYear !== scheduleCheck.vbsYear) {
+          results.failed.push({ volunteerId: id, reason: 'Attendance belongs to another year' });
+          continue;
+        }
         if (existing) {
           if (req.user.role === 'editor') {
             results.failed.push({
@@ -288,7 +320,7 @@ const submitVolunteerAttendance = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: `${results.created.length} created, ${results.updated.length} updated`,
+      message: `${results.created.length} created, ${results.updated.length} updated, ${results.failed.length} failed`,
       data: results,
     });
   } catch (err) { next(err); }
