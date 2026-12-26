@@ -85,14 +85,14 @@ function DesktopSidebar({ items, theme, user, pendingCount, collapsed, setCollap
     >
       {/* Logo area — POJ brand logo */}
       <div style={{
-        padding: '14px 12px',
+        padding: collapsed ? '14px' : '14px 46px 14px 12px',
         borderBottom: '1px solid rgba(255,255,255,0.07)',
         display: 'flex', alignItems: 'center', gap: 10, minHeight: 68,
       }}>
         {/* Brand logo — circular crop container */}
         <div style={{
           width: 40, height: 40, borderRadius: 10,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          display: collapsed ? 'none' : 'flex', alignItems: 'center', justifyContent: 'center',
           flexShrink: 0, overflow: 'hidden',
         }}>
           <BrandLogo size={36} style={{ borderRadius: 8 }} />
@@ -152,7 +152,7 @@ function DesktopSidebar({ items, theme, user, pendingCount, collapsed, setCollap
           const hasBadge = item.badge && pendingCount > 0;
           const isQR = item.path === '/qr-attendance';
           return (
-            <NavLink key={item.path} to={item.path}
+            <NavLink key={item.path} to={item.path} aria-label={item.label} title={item.label}
               style={({ isActive }) => ({
                 display: 'flex', alignItems: 'center', gap: 10,
                 padding: '8px 10px', borderRadius: 9, margin: '1px 0',
@@ -187,12 +187,12 @@ function DesktopSidebar({ items, theme, user, pendingCount, collapsed, setCollap
 
       {/* Bottom actions */}
       <div style={{ padding: '8px', borderTop: '1px solid rgba(255,255,255,0.07)' }}>
-        <button onClick={() => navigate('/')}
+        <button aria-label="Home page" onClick={() => navigate('/')}
           style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 9, width: '100%', background: 'transparent', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: '0.82rem', fontFamily: 'var(--font-sans)', transition: 'all 0.15s' }}>
           <Home size={17} />
           {!collapsed && <span>Home Page</span>}
         </button>
-        <button onClick={handleLogout}
+        <button aria-label="Logout" onClick={handleLogout}
           style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 9, width: '100%', background: 'transparent', border: 'none', color: 'rgba(239,68,68,0.7)', cursor: 'pointer', fontSize: '0.82rem', fontFamily: 'var(--font-sans)', transition: 'all 0.15s' }}>
           <LogOut size={17} />
           {!collapsed && <span>Logout</span>}
@@ -201,8 +201,8 @@ function DesktopSidebar({ items, theme, user, pendingCount, collapsed, setCollap
 
       {/* Collapse toggle */}
       <button
-        onClick={() => setCollapsed(!collapsed)}
-        style={{ position: 'absolute', right: -13, top: '50%', transform: 'translateY(-50%)', width: 26, height: 26, borderRadius: '50%', background: 'var(--color-primary)', border: '2px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.7)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10, boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}
+        aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={() => setCollapsed(!collapsed)}
+        style={{ position: 'absolute', right: collapsed ? 15 : 6, top: 15, width: 38, height: 38, borderRadius: '50%', background: 'var(--color-primary)', border: '2px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.7)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10, boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}
       >
         {collapsed
           ? <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M3 1l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
@@ -220,8 +220,21 @@ function MobileDrawer({ items, theme, user, pendingCount, open, onClose }) {
   const handleLogout = async () => { await logout(); navigate('/login'); onClose(); };
 
   useEffect(() => {
-    document.body.style.overflow = open ? 'hidden' : '';
-    return () => { document.body.style.overflow = ''; };
+    if (!open) return;
+    const drawer = document.getElementById('mobile-nav');
+    const trigger = document.activeElement;
+    const content = document.querySelector('.main-content');
+    content.inert = true;
+    drawer.querySelector('button').focus();
+    const handleKey = event => {
+      if (event.key === 'Escape') drawer.querySelector('button').click();
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      content.inert = false;
+      trigger?.focus();
+    };
   }, [open]);
 
   return (
@@ -233,7 +246,7 @@ function MobileDrawer({ items, theme, user, pendingCount, open, onClose }) {
             onClick={onClose}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1000, backdropFilter: 'blur(2px)' }}
           />
-          <motion.div
+          <motion.div id="mobile-nav" role="dialog" aria-modal="true" aria-label="Navigation"
             initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }}
             transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
             style={{ position: 'fixed', left: 0, top: 0, bottom: 0, width: 280, background: 'var(--color-primary-dark)', color: 'white', zIndex: 1001, display: 'flex', flexDirection: 'column', overflowY: 'auto', boxShadow: '4px 0 24px rgba(0,0,0,0.3)' }}
@@ -249,7 +262,7 @@ function MobileDrawer({ items, theme, user, pendingCount, open, onClose }) {
                   <div style={{ fontSize: '0.6rem', color: 'rgba(255,255,255,0.45)' }}>Presence of Jesus Ministry</div>
                 </div>
               </div>
-              <button onClick={onClose} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '50%', width: 34, height: 34, cursor: 'pointer', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <button aria-label="Close navigation" onClick={onClose} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '50%', width: 34, height: 34, cursor: 'pointer', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <X size={18} />
               </button>
             </div>
@@ -304,7 +317,7 @@ function MobileDrawer({ items, theme, user, pendingCount, open, onClose }) {
                 style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 9, width: '100%', background: 'transparent', border: 'none', color: 'rgba(255,255,255,0.45)', cursor: 'pointer', fontSize: '0.88rem', fontFamily: 'var(--font-sans)' }}>
                 <Home size={18} /> Home Page
               </button>
-              <button onClick={handleLogout}
+              <button aria-label="Logout" onClick={handleLogout}
                 style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 9, width: '100%', background: 'transparent', border: 'none', color: 'rgba(239,68,68,0.75)', cursor: 'pointer', fontSize: '0.88rem', fontFamily: 'var(--font-sans)' }}>
                 <LogOut size={18} /> Logout
               </button>
@@ -328,7 +341,11 @@ export default function Sidebar({ pendingCount = 0 }) {
   const theme = ROLE_THEME[user?.role] || ROLE_THEME.viewer;
 
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 768);
+    const check = () => {
+      const compact = window.innerWidth < 1024;
+      setIsMobile(compact);
+      if (!compact) setMobileOpen(false);
+    };
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
@@ -341,7 +358,7 @@ export default function Sidebar({ pendingCount = 0 }) {
       <>
         <MobileDrawer items={items} theme={theme} user={user} pendingCount={pendingCount} open={mobileOpen} onClose={() => setMobileOpen(false)} />
         <button
-          onClick={() => setMobileOpen(true)}
+          aria-label="Open navigation" tabIndex={mobileOpen ? -1 : 0} aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}
           style={{ position: 'fixed', top: 14, left: 14, zIndex: 200, width: 40, height: 40, borderRadius: 10, background: 'var(--color-primary-dark)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 12px rgba(0,0,0,0.25)' }}
         >
           <Menu size={20} color="white" />

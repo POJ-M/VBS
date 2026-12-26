@@ -29,7 +29,7 @@ function AdminDashboard({ stats, vbsYear }) {
   return (
     <div>
       {/* Stats Grid */}
-      <div className="grid-4" style={{ marginBottom: 24 }}>
+      <div className="grid-4 dashboard-stats" style={{ marginBottom: 24 }}>
         <StatCard
           label="Total Students"
           value={stats.students?.total}
@@ -287,7 +287,7 @@ function ViewerDashboard({ stats }) {
   const navigate = useNavigate();
   return (
     <div>
-      <div className="grid-4" style={{ marginBottom: 24 }}>
+      <div className="grid-4 dashboard-stats" style={{ marginBottom: 24 }}>
         <StatCard label="Total Students" value={stats.students?.total} icon={Users} color="#3b82f6" />
         <StatCard label="Teachers" value={stats.teachers?.total} icon={GraduationCap} color="#8b5cf6" />
         <StatCard label="Volunteers" value={stats.volunteers?.total} icon={Heart} color="#10b981" />
@@ -300,7 +300,7 @@ function ViewerDashboard({ stats }) {
       </div>
       <div className="card">
         <div className="card-header"><span className="card-title">📁 Quick Reports</span></div>
-        <div className="card-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+        <div className="card-body dashboard-categories" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
           {[
             { label: 'Daily Report', path: '/reports', icon: Clock },
             { label: 'Full Year', path: '/reports', icon: TrendingUp },
@@ -326,7 +326,7 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const { vbsYear, activeYear } = useActiveYear();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['dashboard-stats', vbsYear],
     queryFn: () => analyticsAPI.getDashboard({ vbsYear }),
     select: d => d.data?.data,
@@ -336,6 +336,13 @@ export default function DashboardPage() {
 
   if (isLoading) return <LoadingPage />;
 
+  if (isError && !data) return (
+    <div className="card empty-state" role="alert">
+      <h2>Dashboard unavailable</h2>
+      <p>We couldn’t load the event totals.</p>
+      <button className="btn btn-primary" onClick={() => refetch()}>Try again</button>
+    </div>
+  );
   const stats = data || {};
 
   return (

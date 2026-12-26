@@ -19,11 +19,18 @@ export default function Header({ title }) {
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 768);
+    const check = () => setIsMobile(window.innerWidth < 1024);
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
   }, []);
+
+  useEffect(() => {
+    if (!showNotifs) return;
+    const escape = event => { if (event.key === 'Escape') setShowNotifs(false); };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [showNotifs]);
 
   const { data: notifsData } = useQuery({
     queryKey: ['notifications'],
@@ -45,7 +52,7 @@ export default function Header({ title }) {
   });
 
   return (
-    <header style={{
+    <header className="app-header" style={{
       background: 'white', borderBottom: '1px solid var(--color-border)',
       // FIX 4: add left padding on mobile so title doesn't overlap hamburger button
       padding: isMobile ? '0 16px 0 64px' : '0 20px',
@@ -53,7 +60,7 @@ export default function Header({ title }) {
       justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 100,
       boxShadow: 'var(--shadow-sm)', gap: 12,
     }}>
-      <h1 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--color-text)', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: isMobile ? '40%' : undefined }}>{title}</h1>
+      <h1 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--color-text)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: isMobile ? '40%' : undefined }}>{title}</h1>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 10, marginLeft: 'auto' }}>
         {/* Year Selector */}
@@ -61,7 +68,7 @@ export default function Header({ title }) {
 
         {/* Notification Bell */}
         <div style={{ position: 'relative' }}>
-          <button onClick={() => setShowNotifs(!showNotifs)}
+          <button aria-label={`Notifications, ${unreadCount} unread`} aria-expanded={showNotifs} onClick={() => setShowNotifs(!showNotifs)}
             style={{ position: 'relative', width: 38, height: 38, borderRadius: '50%', background: 'var(--color-bg)', border: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <Bell size={17} color="var(--color-text-secondary)" />
             {unreadCount > 0 && (
@@ -81,7 +88,7 @@ export default function Header({ title }) {
                       <CheckCheck size={13} /> Mark all read
                     </button>
                   )}
-                  <button onClick={() => setShowNotifs(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', display: 'flex' }}>
+                  <button aria-label="Close notifications" onClick={() => setShowNotifs(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', display: 'flex' }}>
                     <X size={15} />
                   </button>
                 </div>
@@ -111,7 +118,7 @@ export default function Header({ title }) {
         </div>
 
         {/* User avatar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+        <button className="profile-link" aria-label="Change password" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
           onClick={() => navigate('/change-password')}>
           <div style={{ width: 34, height: 34, borderRadius: '50%', background: 'linear-gradient(135deg, var(--color-primary), var(--color-primary-light))', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.82rem', fontWeight: 700 }}>
             {user?.name?.charAt(0).toUpperCase()}
@@ -122,7 +129,7 @@ export default function Header({ title }) {
               <span style={{ fontSize: '0.67rem', color: 'var(--color-text-secondary)', textTransform: 'capitalize' }}>{user?.role}</span>
             </div>
           )}
-        </div>
+        </button>
       </div>
 
       {showNotifs && <div onClick={() => setShowNotifs(false)} style={{ position: 'fixed', inset: 0, zIndex: 199 }} />}

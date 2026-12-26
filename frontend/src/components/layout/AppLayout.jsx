@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import Sidebar from './Sidebar';
@@ -32,6 +32,10 @@ const PAGE_TITLES = {
 export default function AppLayout() {
   const location = useLocation();
   const { user } = useAuth();
+  const content = useRef(null);
+  useEffect(() => {
+    content.current.scrollTop = 0;
+  }, [location.pathname]);
   const title = PAGE_TITLES[location.pathname] || 'VBS Management';
 
   const { data: dashData } = useQuery({
@@ -45,7 +49,7 @@ export default function AppLayout() {
   const pendingCount = dashData?.pendingVerifications?.total || 0;
 
   return (
-    <div className="app-layout" style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+    <div className="app-layout" style={{ display: 'flex', overflow: 'hidden' }}>
       <Sidebar pendingCount={pendingCount} />
 
       <div
@@ -61,7 +65,7 @@ export default function AppLayout() {
         <Header title={title} />
 
         {/* Scrollable Content */}
-        <div
+        <main ref={content} id="main-content" tabIndex={-1}
           className="page-content"
           style={{
             flex: 1,
@@ -70,7 +74,7 @@ export default function AppLayout() {
           }}
         >
           <Outlet />
-        </div>
+        </main>
 
         {/* Footer */}
         <AppFooter />

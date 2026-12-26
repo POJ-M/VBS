@@ -16,9 +16,14 @@ export default function YearSelector() {
   if (!allYears.length) return null;
 
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div data-live={!!activeYear?.isActive} className="year-picker" ref={ref} onKeyDown={event => {
+      if (open && event.key === 'Escape') {
+        setOpen(false);
+        ref.current.querySelector('button').focus();
+      }
+    }} style={{ position: 'relative' }}>
       <button
-        onClick={() => setOpen(!open)}
+        aria-expanded={open} aria-label={`Select VBS year, ${activeYear?.year || "none"}`} onClick={() => setOpen(!open)}
         style={{
           display: 'flex', alignItems: 'center', gap: 6,
           padding: '6px 12px', borderRadius: 8,
@@ -49,7 +54,7 @@ export default function YearSelector() {
             Select VBS Year
           </div>
           {allYears.map(y => (
-            <button key={y._id} onClick={() => { setActiveYear(y); setOpen(false); }}
+            <button key={y._id} onClick={() => { setActiveYear(y); setOpen(false); ref.current.querySelector('button').focus(); }}
               style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 width: '100%', padding: '10px 14px', border: 'none', background: 'none',
