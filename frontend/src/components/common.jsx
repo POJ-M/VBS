@@ -1,6 +1,7 @@
 // Re-export DateInput from its own file for convenience
 export { default as DateInput } from './Dateinput';
 
+import DialogSurface from './DialogSurface';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, AlertCircle, Info, CheckCircle, AlertTriangle, ChevronLeft, ChevronRight, Search } from 'lucide-react';
@@ -10,7 +11,7 @@ export function Modal({ isOpen, onClose, title, children, footer, size = '' }) {
   if (!isOpen) return null;
   return (
     <AnimatePresence>
-      <div className="modal-overlay" onClick={onClose}>
+      <DialogSurface label={typeof title === 'string' ? title : 'Dialog'} onClose={onClose}>
         <motion.div className={`modal ${size}`} onClick={e => e.stopPropagation()}
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -18,14 +19,14 @@ export function Modal({ isOpen, onClose, title, children, footer, size = '' }) {
           transition={{ duration: 0.18, ease: 'easeOut' }}>
           <div className="modal-header">
             <span style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--color-text)' }}>{title}</span>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', padding: 4, borderRadius: 6 }}>
+            <button type="button" aria-label="Close dialog" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', padding: 4, borderRadius: 6 }}>
               <X size={18} />
             </button>
           </div>
           <div className="modal-body">{children}</div>
           {footer && <div className="modal-footer">{footer}</div>}
         </motion.div>
-      </div>
+      </DialogSurface>
     </AnimatePresence>
   );
 }
@@ -100,9 +101,9 @@ export function Alert({ type = 'info', children, style }) {
 // ─── SEARCH BAR ───────────────────────────────────────────────────
 export function SearchBar({ value, onChange, placeholder = 'Search...', width = 260 }) {
   return (
-    <div style={{ position: 'relative', width }}>
+    <div style={{ position: 'relative', width, maxWidth: '100%' }}>
       <Search size={15} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-muted)', pointerEvents: 'none' }} />
-      <input className="form-input" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} style={{ paddingLeft: 36, width: '100%' }} />
+      <input aria-label={placeholder} className="form-input" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} style={{ paddingLeft: 36, width: '100%' }} />
     </div>
   );
 }
@@ -113,10 +114,10 @@ export function Pagination({ page, pages, total, limit, onPageChange }) {
   const from = (page - 1) * limit + 1;
   const to = Math.min(page * limit, total);
   return (
-    <div style={{ padding: '14px 24px', borderTop: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+    <div className="pagination-bar" style={{ padding: '14px 24px', borderTop: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
       <span style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>Showing {from}–{to} of {total}</span>
       <div style={{ display: 'flex', gap: 6 }}>
-        <button className="btn btn-secondary btn-sm" onClick={() => onPageChange(page - 1)} disabled={page <= 1} style={{ padding: '6px 10px' }}>
+        <button className="btn btn-secondary btn-sm" aria-label="Previous page" onClick={() => onPageChange(page - 1)} disabled={page <= 1} style={{ padding: '6px 10px' }}>
           <ChevronLeft size={15} />
         </button>
         {Array.from({ length: pages }, (_, i) => i + 1)
@@ -126,7 +127,7 @@ export function Pagination({ page, pages, total, limit, onPageChange }) {
             ? <span key={`e-${i}`} style={{ padding: '6px 4px', color: 'var(--color-text-muted)', fontSize: '0.8rem' }}>…</span>
             : <button key={p} className={`btn btn-sm ${p === page ? 'btn-primary' : 'btn-secondary'}`} onClick={() => onPageChange(p)} style={{ minWidth: 32, justifyContent: 'center', padding: '6px 10px' }}>{p}</button>
           )}
-        <button className="btn btn-secondary btn-sm" onClick={() => onPageChange(page + 1)} disabled={page >= pages} style={{ padding: '6px 10px' }}>
+        <button className="btn btn-secondary btn-sm" aria-label="Next page" onClick={() => onPageChange(page + 1)} disabled={page >= pages} style={{ padding: '6px 10px' }}>
           <ChevronRight size={15} />
         </button>
       </div>

@@ -197,11 +197,20 @@ function StopWindowModal({ isOpen, onClose, settings, onToggle, loading }) {
 }
 
 // ─── Window Status Banner ──────────────────────────────────────────
+function CheckError({ retry }) {
+  return (
+    <div className="alert alert-warning" role="alert">
+      Couldn’t verify existing attendance.
+      <button className="btn btn-secondary" onClick={() => retry()}>Try again</button>
+    </div>
+  );
+}
+
 function WindowBanner({ user, activeSettingsId, activeSettings }) {
   const qc = useQueryClient();
   const [showStopModal, setShowStopModal] = useState(false);
 
-  const { data: windowData, refetch } = useQuery({
+  const { data: windowData, refetch, isError, isLoading } = useQuery({
     queryKey: ['window-status'],
     queryFn: () => attendanceAPI.getWindowStatus().then(r => r.data?.data),
     refetchInterval: 60000,
@@ -218,7 +227,14 @@ function WindowBanner({ user, activeSettingsId, activeSettings }) {
     onError: (err) => toast.error(err.response?.data?.message || 'Failed to update window'),
   });
 
-  const isStopped = windowData?.stopped;
+  if (isLoading) return <p role="status">Checking the attendance window…</p>;
+  if (isError || !windowData) return (
+    <div role="alert" className="alert alert-warning">
+      Attendance window unavailable.
+      <button className="btn btn-secondary btn-sm" onClick={() => refetch()}>Try again</button>
+    </div>
+  );
+  const isStopped = windowData.stopped;
   const isAdmin = user?.role === 'admin';
 
   return (
@@ -357,7 +373,7 @@ function TeacherMarkAttendance() {
     queryFn: () => settingsAPI.getActive().then(r => r.data?.data),
   });
 
-  const { data: classData, isLoading: loadingClass } = useQuery({
+  const { data: classData, isLoading: loadingClass, isError: classFailed, refetch: reloadClass } = useQuery({
     queryKey: ['my-class-full', user._id, date],
     queryFn: async () => {
       const { data: tData } = await teachersAPI.getAll();
@@ -372,9 +388,9 @@ function TeacherMarkAttendance() {
     },
   });
 
-  const { data: existingRecord, isLoading: checkingExisting } = useQuery({
+  const { data: existingRecord, isLoading: checkingExisting, isError: checkFailed, refetch: retryCheck } = useQuery({
     queryKey: ['attendance-check', date, classData?._id],
-    queryFn: () => attendanceAPI.getStudentAttendance({ date, classId: classData._id }).then(r => r.data?.data?.[0]),
+    queryFn: () => attendanceAPI.getStudentAttendance({ date, classId: classData._id }).then(r => r.data?.data?.[0] ?? null),
     enabled: !!classData?._id,
   });
 
@@ -389,7 +405,8 @@ function TeacherMarkAttendance() {
     onError: (err) => toast.error(err.response?.data?.message || 'Submission failed'),
   });
 
-  if (loadingClass) return <div className="loading-center"><div className="spinner" /></div>;
+  if (loadingClass || checkingExisting) return <div role="status" className="loading-center">Loading attendance…</div>;
+  if (classFailed || checkFailed) return <CheckError retry={classFailed ? reloadClass : retryCheck} />;
 
   if (!classData) return (
     <div style={{ textAlign: 'center', padding: 56, maxWidth: 420, margin: '0 auto' }}>
@@ -452,7 +469,7 @@ function TeacherMarkAttendance() {
             vbsEndDate={activeSettings?.dates?.endDate?.slice(0, 10)}
             showVBSDays={true} />
         </div>
-        <div style={{ flex: 2, padding: '8px 14px', background: 'var(--color-bg)', borderRadius: 10, border: '1px solid var(--color-border)', minWidth: 0 }}>
+        <div style={{ flex: '2 1 235px', padding: '8px 14px', background: 'var(--color-bg)', borderRadius: 10, border: '1px solid var(--color-border)', minWidth: 0 }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Class</div>
           <div style={{ fontWeight: 700, marginTop: 2 }}>
             {classData.name}{' '}
@@ -504,7 +521,7 @@ function TeacherMarkAttendance() {
           <span className="card-title">{classData.name} — {formatDisplayDate(date)}</span>
         </div>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ minWidth: 400 }}>
+          <table className="student-marks">
             <thead>
               <tr>
                 <th style={{ width: 36 }}>#</th>
@@ -565,7 +582,7 @@ function TeacherMarkAttendance() {
                                 background: currentStatus === st ? (st === 'present' ? '#16a34a' : '#dc2626') : 'var(--color-bg)',
                                 color: currentStatus === st ? 'white' : 'var(--color-text-secondary)',
                               }}>
-                              {st === 'present' ? '✓' : '✗'}
+                              {st === 'present' ? '✓ Present' : '✗ Absent'}
                             </button>
                           ))}
                         </div>
@@ -708,14 +725,14 @@ function StaffAttendancePanel({ type, vbsYear }) {
     queryFn: () => settingsAPI.getActive().then(r => r.data?.data),
   });
 
-  const { data: entities, isLoading } = useQuery({
+  const { data: entities, isLoading, isError: staffError, refetch: reloadStaff } = useQuery({
     queryKey: [`${type}s-list`],
     queryFn: () => isTeacher
       ? teachersAPI.getAll({ isActive: true }).then(r => r.data?.data || [])
       : volunteersAPI.getAll({ isActive: true }).then(r => r.data?.data || []),
   });
 
-  const { data: existingRecords } = useQuery({
+  const { data: existingRecords, isLoading: loadingRecords, isError: recordsError, refetch: reloadRecords } = useQuery({
     queryKey: [`${type}-attendance-date`, date, vbsYear],
     queryFn: () => isTeacher
       ? attendanceAPI.getTeacherAttendance({ date, vbsYear }).then(r => r.data?.data || [])
@@ -804,7 +821,13 @@ function StaffAttendancePanel({ type, vbsYear }) {
     submitMutation.mutate({ date, vbsYear, records: recs });
   };
 
-  if (isLoading) return <div className="loading-center"><div className="spinner" /></div>;
+  if (isLoading || loadingRecords) return <div role="status" className="loading-center">Loading attendance…</div>;
+  if (staffError || recordsError) return (
+    <div role="alert" className="card empty-state">
+      <p>Couldn’t load the staff list or attendance records.</p>
+      <button className="btn btn-secondary" onClick={() => { reloadStaff(); reloadRecords(); }}>Try again</button>
+    </div>
+  );
 
 
   const visibleStatuses = entityList.map(e => statuses[e._id]).filter(Boolean);
@@ -858,7 +881,7 @@ function StaffAttendancePanel({ type, vbsYear }) {
       )}
 
       <div style={{ border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <table className="staff-marks" style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ background: 'var(--color-bg)' }}>
               <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', borderBottom: '2px solid var(--color-border)' }}>
@@ -883,7 +906,7 @@ function StaffAttendancePanel({ type, vbsYear }) {
 
               return (
                 <React.Fragment key={e._id}>
-                  <tr style={{
+                  <tr className="staff-person" style={{
                     borderTop: idx === 0 ? 'none' : '1px solid var(--color-border-light)',
                     background: isExpanded ? '#fafbff' : 'white',
                     transition: 'background 0.15s',
@@ -908,7 +931,7 @@ function StaffAttendancePanel({ type, vbsYear }) {
                     <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                         {OPTIONS.map(opt => (
-                          <button key={opt.val}
+                          <button key={opt.val} aria-label={`${e.name}, ${opt.label}`} aria-pressed={currentStatus === opt.val}
                             onClick={() => setStatuses(s => ({ ...s, [e._id]: opt.val }))}
                             style={{
                               padding: '4px 10px', borderRadius: 7, cursor: 'pointer',
@@ -917,13 +940,14 @@ function StaffAttendancePanel({ type, vbsYear }) {
                               background: currentStatus === opt.val ? opt.bg : 'white',
                               color: currentStatus === opt.val ? opt.color : 'var(--color-text-muted)',
                             }}>
-                            {opt.short} {opt.label}
+                            {currentStatus === opt.val ? '✓ ' : ''}{opt.label}
                           </button>
                         ))}
                       </div>
                     </td>
                     <td style={{ padding: '8px 16px', verticalAlign: 'middle', textAlign: 'right' }}>
                       <button
+                        aria-expanded={isExpanded} aria-label={`Times and remarks for ${e.name}`}
                         onClick={() => setExpandedId(isExpanded ? null : e._id)}
                         style={{
                           padding: '5px 10px', borderRadius: 7, border: '1.5px solid var(--color-border)',
@@ -945,13 +969,13 @@ function StaffAttendancePanel({ type, vbsYear }) {
                             <>
                               <div>
                                 <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-muted)', marginBottom: 5 }}>Arrival Time</label>
-                                <input type="time" value={times[e._id]?.arrival || ''}
+                                <input aria-label="Arrival time" type="time" value={times[e._id]?.arrival || ''}
                                   onChange={e2 => setTimes(t => ({ ...t, [e._id]: { ...t[e._id], arrival: e2.target.value } }))}
                                   style={{ width: '100%', border: '1.5px solid var(--color-border)', borderRadius: 7, padding: '6px 10px', fontSize: '0.82rem', fontFamily: 'var(--font-sans)', outline: 'none' }} />
                               </div>
                               <div>
                                 <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-muted)', marginBottom: 5 }}>Departure Time</label>
-                                <input type="time" value={times[e._id]?.departure || ''}
+                                <input aria-label="Departure time" type="time" value={times[e._id]?.departure || ''}
                                   onChange={e2 => setTimes(t => ({ ...t, [e._id]: { ...t[e._id], departure: e2.target.value } }))}
                                   style={{ width: '100%', border: '1.5px solid var(--color-border)', borderRadius: 7, padding: '6px 10px', fontSize: '0.82rem', fontFamily: 'var(--font-sans)', outline: 'none' }} />
                               </div>
@@ -960,13 +984,13 @@ function StaffAttendancePanel({ type, vbsYear }) {
                             <>
                               <div>
                                 <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-muted)', marginBottom: 5 }}>Check-In</label>
-                                <input type="time" value={times[e._id]?.checkIn || ''}
+                                <input aria-label="Check-in time" type="time" value={times[e._id]?.checkIn || ''}
                                   onChange={e2 => setTimes(t => ({ ...t, [e._id]: { ...t[e._id], checkIn: e2.target.value } }))}
                                   style={{ width: '100%', border: '1.5px solid var(--color-border)', borderRadius: 7, padding: '6px 10px', fontSize: '0.82rem', fontFamily: 'var(--font-sans)', outline: 'none' }} />
                               </div>
                               <div>
                                 <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-muted)', marginBottom: 5 }}>Check-Out</label>
-                                <input type="time" value={times[e._id]?.checkOut || ''}
+                                <input aria-label="Check-out time" type="time" value={times[e._id]?.checkOut || ''}
                                   onChange={e2 => setTimes(t => ({ ...t, [e._id]: { ...t[e._id], checkOut: e2.target.value } }))}
                                   style={{ width: '100%', border: '1.5px solid var(--color-border)', borderRadius: 7, padding: '6px 10px', fontSize: '0.82rem', fontFamily: 'var(--font-sans)', outline: 'none' }} />
                               </div>
@@ -974,7 +998,7 @@ function StaffAttendancePanel({ type, vbsYear }) {
                           )}
                           <div style={{ gridColumn: 'span 2' }}>
                             <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-muted)', marginBottom: 5 }}>Remarks</label>
-                            <input value={remarks[e._id] || ''} placeholder="Optional note..."
+                            <input aria-label="Remarks" value={remarks[e._id] || ''} placeholder="Optional note..."
                               onChange={e2 => setRemarks(r => ({ ...r, [e._id]: e2.target.value }))}
                               style={{ width: '100%', border: '1.5px solid var(--color-border)', borderRadius: 7, padding: '6px 10px', fontSize: '0.82rem', fontFamily: 'var(--font-sans)', outline: 'none' }} />
                           </div>
@@ -1500,9 +1524,9 @@ function AdminSubmitOnBehalf() {
     enabled: !!selectedClassId,
   });
 
-  const { data: existingRecord } = useQuery({
+  const { data: existingRecord, isLoading: checkingExisting, isError: checkFailed, refetch: retryCheck } = useQuery({
     queryKey: ['attendance-check-admin', date, selectedClassId],
-    queryFn: () => attendanceAPI.getStudentAttendance({ date, classId: selectedClassId }).then(r => r.data?.data?.[0]),
+    queryFn: () => attendanceAPI.getStudentAttendance({ date, classId: selectedClassId }).then(r => r.data?.data?.[0] ?? null),
     enabled: !!selectedClassId,
   });
 
@@ -1538,19 +1562,21 @@ function AdminSubmitOnBehalf() {
         </div>
         <div style={{ flex: '1 1 200px', minWidth: 180 }}>
           <label className="form-label">Class</label>
-          <select className="form-select" value={selectedClassId} onChange={e => { setSelectedClassId(e.target.value); setRecords({}); }}>
+          <select aria-label="Class" className="form-select" value={selectedClassId} onChange={e => { setSelectedClassId(e.target.value); setRecords({}); }}>
             <option value="">Select a class...</option>
             {(classes || []).map(c => <option key={c._id} value={c._id}>{c.name} ({c.category})</option>)}
           </select>
         </div>
-        {students.length > 0 && !alreadySubmitted && (
+        {students.length > 0 && !alreadySubmitted && !checkingExisting && !checkFailed && (
           <div style={{ display: 'flex', gap: 6 }}>
-            <button className="btn btn-secondary btn-sm" onClick={() => markAll('present')}>All P</button>
-            <button className="btn btn-secondary btn-sm" onClick={() => markAll('absent')}>All A</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => markAll('present')}>All present</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => markAll('absent')}>All absent</button>
           </div>
         )}
       </div>
 
+      {selectedClassId && checkingExisting && <p role="status">Checking attendance…</p>}
+      {selectedClassId && checkFailed && <CheckError retry={retryCheck} />}
       {selectedClassId && alreadySubmitted && (
         <>
           <div className="alert alert-warning" style={{ marginBottom: 16 }}>
@@ -1563,7 +1589,7 @@ function AdminSubmitOnBehalf() {
         </>
       )}
 
-      {selectedClassId && classData && !alreadySubmitted && (
+      {selectedClassId && classData && !alreadySubmitted && !checkingExisting && !checkFailed && (
         <div className="card">
           <div className="card-header">
             <span className="card-title">{classData.name} — {formatDisplayDate(date)}</span>
@@ -1581,7 +1607,7 @@ function AdminSubmitOnBehalf() {
           ) : (
             <>
               <div className="table-container">
-                <table>
+                <table className="student-marks with-id">
                   <thead><tr><th>#</th><th>ID</th><th>Name</th><th>Grade</th><th>Status</th></tr></thead>
                   <tbody>
                     {students.map((s, idx) => (
@@ -1602,7 +1628,7 @@ function AdminSubmitOnBehalf() {
                                   background: records[s._id] === st ? (st === 'present' ? '#16a34a' : '#dc2626') : 'var(--color-bg)',
                                   color: records[s._id] === st ? 'white' : 'var(--color-text-secondary)',
                                 }}>
-                                {st === 'present' ? '✓' : '✗'}
+                                {st === 'present' ? '✓ Present' : '✗ Absent'}
                               </button>
                             ))}
                           </div>
@@ -1661,9 +1687,9 @@ function EditorStudentAttendance() {
     enabled: !!selectedClassId,
   });
 
-  const { data: existingRecord, isLoading: checkingExisting } = useQuery({
+  const { data: existingRecord, isLoading: checkingExisting, isError: checkFailed, refetch: retryCheck } = useQuery({
     queryKey: ['attendance-check-editor', date, selectedClassId],
-    queryFn: () => attendanceAPI.getStudentAttendance({ date, classId: selectedClassId }).then(r => r.data?.data?.[0]),
+    queryFn: () => attendanceAPI.getStudentAttendance({ date, classId: selectedClassId }).then(r => r.data?.data?.[0] ?? null),
     enabled: !!selectedClassId,
   });
 
@@ -1683,7 +1709,7 @@ function EditorStudentAttendance() {
   const isToday = date === todayIST;
   const windowStopped = windowData?.stopped;
   const windowOpen = windowData?.allowed && !windowStopped;
-  const canSubmit = isToday && windowOpen && !alreadySubmitted && !!selectedClassId;
+  const canSubmit = isToday && windowOpen && !alreadySubmitted && !checkingExisting && !checkFailed && !!selectedClassId;
 
   const presentCount = students.filter(s => records[s._id] === 'present').length;
   const markedCount  = students.filter(s => records[s._id]).length;
@@ -1749,7 +1775,7 @@ function EditorStudentAttendance() {
         <div style={{ flex: '1 1 200px', minWidth: 180 }}>
           <label className="form-label">Select Class</label>
           <select
-            className="form-select"
+            className="form-select" aria-label="Class"
             value={selectedClassId}
             onChange={e => { setSelectedClassId(e.target.value); setRecords({}); }}
             disabled={!isToday || windowStopped}
@@ -1774,6 +1800,8 @@ function EditorStudentAttendance() {
         </div>
       )}
 
+      {selectedClassId && checkingExisting && <p role="status">Checking attendance…</p>}
+      {selectedClassId && checkFailed && <CheckError retry={retryCheck} />}
       {selectedClassId && alreadySubmitted && !checkingExisting && (
         <div className="alert alert-info" style={{ marginBottom: 16 }}>
           <CheckSquare size={15} style={{ flexShrink: 0 }} />
@@ -1810,7 +1838,7 @@ function EditorStudentAttendance() {
           ) : (
             <>
               <div className="table-container">
-                <table style={{ minWidth: 380 }}>
+                <table className="student-marks">
                   <thead>
                     <tr>
                       <th style={{ width: 36 }}>#</th>
@@ -1848,7 +1876,7 @@ function EditorStudentAttendance() {
                                       background: currentStatus === st ? (st === 'present' ? '#16a34a' : '#dc2626') : 'var(--color-bg)',
                                       color: currentStatus === st ? 'white' : 'var(--color-text-secondary)',
                                     }}>
-                                    {st === 'present' ? '✓' : '✗'}
+                                    {st === 'present' ? '✓ Present' : '✗ Absent'}
                                   </button>
                                 ))}
                               </div>
@@ -1962,9 +1990,14 @@ export default function AttendancePage({ initialTab }) {
       )}
 
       {tabs.length > 1 && (
-        <div style={{ display: 'flex', gap: 4, marginBottom: 20, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none' }}>
+        <div className="attendance-navigation">
+          <label className="form-label">Attendance view
+            <select className="form-input" value={activeTab} onChange={e => setActiveTab(e.target.value)}>
+              {tabs.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
+            </select>
+          </label>
           {tabs.map(tab => (
-            <button key={tab.id} onClick={() => setActiveTab(tab.id)}
+            <button key={tab.id} aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
               style={{
                 padding: '8px 14px', borderRadius: 10,
                 border: `1.5px solid ${activeTab === tab.id ? 'var(--color-primary)' : 'var(--color-border)'}`,

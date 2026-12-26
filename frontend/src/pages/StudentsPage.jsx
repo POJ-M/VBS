@@ -1,3 +1,4 @@
+import DialogSurface from '../components/DialogSurface';
 import React, { useState, useCallback, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -110,7 +111,7 @@ function StudentFormModal({ isOpen, onClose, editStudent, classes = [], onSucces
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <DialogSurface label={editStudent ? 'Edit student' : 'Add student'} onClose={onClose}>
       <motion.div className="modal modal-lg" onClick={e => e.stopPropagation()}
         initial={{ opacity: 0, scale: 0.97, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.97 }} transition={{ duration: 0.18 }}>
@@ -118,7 +119,7 @@ function StudentFormModal({ isOpen, onClose, editStudent, classes = [], onSucces
           <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>
             {editStudent ? 'Edit Student' : 'Add New Student'}
           </span>
-          <button onClick={onClose} className="btn btn-ghost btn-icon"><X size={18} /></button>
+          <button aria-label="Close dialog" onClick={onClose} className="btn btn-ghost btn-icon"><X size={18} /></button>
         </div>
 
         <div className="modal-body">
@@ -264,7 +265,7 @@ function StudentFormModal({ isOpen, onClose, editStudent, classes = [], onSucces
           </button>
         </div>
       </motion.div>
-    </div>
+    </DialogSurface>
   );
 }
 
@@ -278,7 +279,7 @@ function ClassAllocationModal({ isOpen, onClose, student, classes, onSuccess }) 
   if (!isOpen || !student) return null;
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <DialogSurface label="Assign student to class" onClose={onClose}>
       <motion.div className="modal modal-sm" onClick={e => e.stopPropagation()}
         initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
         <div className="modal-header">
@@ -286,7 +287,7 @@ function ClassAllocationModal({ isOpen, onClose, student, classes, onSuccess }) 
             <span style={{ fontWeight: 700 }}>Assign Class</span>
             <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginTop: 2 }}>{student.name}</div>
           </div>
-          <button className="btn btn-ghost btn-icon" onClick={onClose}><X size={18} /></button>
+          <button className="btn btn-ghost btn-icon" aria-label="Close dialog" onClick={onClose}><X size={18} /></button>
         </div>
         <div className="modal-body">
           <div style={{ marginBottom: 8 }}>
@@ -360,7 +361,7 @@ function ClassAllocationModal({ isOpen, onClose, student, classes, onSuccess }) 
           </button>
         </div>
       </motion.div>
-    </div>
+    </DialogSurface>
   );
 }
 
@@ -386,7 +387,7 @@ function BulkAllocateModal({ isOpen, onClose, selectedStudents, classes, onSucce
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <DialogSurface label="Assign students to class" onClose={onClose}>
       <motion.div className="modal modal-lg" onClick={e => e.stopPropagation()}
         initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
         <div className="modal-header">
@@ -396,7 +397,7 @@ function BulkAllocateModal({ isOpen, onClose, selectedStudents, classes, onSucce
               {selectedStudents.length} students selected
             </div>
           </div>
-          <button className="btn btn-ghost btn-icon" onClick={onClose}><X size={18} /></button>
+          <button className="btn btn-ghost btn-icon" aria-label="Close dialog" onClick={onClose}><X size={18} /></button>
         </div>
         <div className="modal-body">
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -485,12 +486,12 @@ function BulkAllocateModal({ isOpen, onClose, selectedStudents, classes, onSucce
           </button>
         </div>
       </motion.div>
-    </div>
+    </DialogSurface>
   );
 }
 
 // ─── Class Roster Panel ────────────────────────────────────────────
-function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmin }) {
+function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmin, saving }) {
   const [selectedClassId, setSelectedClassId] = useState(classes[0]?._id || '');
   const [search, setSearch] = useState('');
 
@@ -507,16 +508,30 @@ function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmi
   const toggleId = id => setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
   const selectedStudentObjs = filteredUnallocated.filter(s => selectedIds.includes(s._id));
 
+  const visibleIds = filteredUnallocated.map(student => student._id);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.includes(id));
+  const chooseClass = id => {
+    setSelectedClassId(id);
+    setSelectedIds([]);
+  };
+
+  if (!classes.length) return <div className="card empty-state">Create a class before allocating students.</div>;
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 18, height: '70vh' }}>
+    <div className="roster">
+      <label className="roster-picker form-label">Destination class
+        <select className="form-input" value={selectedClassId} onChange={e => chooseClass(e.target.value)}>
+          {classes.map(cls => <option key={cls._id} value={cls._id}>{cls.name} · {cls.category}</option>)}
+        </select>
+      </label>
       {/* Class list */}
-      <div className="card" style={{ overflow: 'auto' }}>
+      <div className="card roster-class-list">
         <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--color-border)', fontWeight: 700, fontSize: '0.85rem' }}>
           Classes
         </div>
         <div style={{ padding: '8px' }}>
           {classes.map(cls => (
-            <button key={cls._id} onClick={() => setSelectedClassId(cls._id)}
+            <button key={cls._id} aria-pressed={selectedClassId === cls._id} onClick={() => chooseClass(cls._id)}
               style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 width: '100%', padding: '10px 12px', borderRadius: 9, marginBottom: 2,
@@ -554,7 +569,7 @@ function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmi
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, flex: 1, overflow: 'hidden' }}>
+        <div className="roster-lists">
           {/* Class students */}
           <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--color-border)', fontWeight: 700, fontSize: '0.82rem', flexShrink: 0 }}>
@@ -577,7 +592,7 @@ function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmi
                         <td style={{ padding: '8px 12px', fontSize: '0.78rem', color: 'var(--color-text-secondary)' }}>{gradeLabel(s.grade)}</td>
                         {isAdmin && (
                           <td style={{ padding: '8px 12px' }}>
-                            <button onClick={() => onAllocate(s, '')}
+                            <button disabled={saving} aria-label={`Remove ${s.name} from class`} onClick={() => onAllocate(s, '')}
                               style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: 4 }}
                               title="Remove from class">
                               <X size={13} />
@@ -595,19 +610,19 @@ function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmi
           {/* Unallocated students */}
           <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--color-border)', flexShrink: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
                 <span style={{ fontWeight: 700, fontSize: '0.82rem' }}>Unallocated ({unallocatedStudents.length})</span>
-                {isAdmin && selectedIds.length > 0 && (
+                {isAdmin && selectedStudentObjs.length > 0 && (
                   <button className="btn btn-primary btn-sm"
-                    onClick={() => onBulkAllocate(selectedStudentObjs, selectedClassId)}>
-                    Assign {selectedIds.length} →
+                    disabled={saving || !selectedClass} onClick={() => onBulkAllocate(selectedStudentObjs, selectedClassId)}>
+                    Assign {selectedStudentObjs.length} →
                   </button>
                 )}
               </div>
               <div style={{ position: 'relative' }}>
                 <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-muted)' }} />
                 <input value={search} onChange={e => setSearch(e.target.value)}
-                  placeholder="Search unallocated..." style={{ width: '100%', paddingLeft: 28, padding: '6px 8px 6px 28px', border: '1.5px solid var(--color-border)', borderRadius: 8, fontSize: '0.8rem', outline: 'none', fontFamily: 'var(--font-sans)' }} />
+                  aria-label="Search unallocated students" placeholder="Search unallocated..." style={{ width: '100%', paddingLeft: 28, padding: '6px 8px 6px 28px', border: '1.5px solid var(--color-border)', borderRadius: 8, fontSize: '0.8rem', outline: 'none', fontFamily: 'var(--font-sans)' }} />
               </div>
             </div>
             <div style={{ overflow: 'auto', flex: 1 }}>
@@ -620,8 +635,10 @@ function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmi
                   <thead><tr>
                     {isAdmin && <th style={{ padding: '8px 12px', background: 'var(--color-bg)' }}>
                       <input type="checkbox"
-                        checked={selectedIds.length === filteredUnallocated.length && filteredUnallocated.length > 0}
-                        onChange={() => setSelectedIds(selectedIds.length === filteredUnallocated.length ? [] : filteredUnallocated.map(s => s._id))} />
+                        aria-label="Select all visible students" checked={allVisibleSelected}
+                        onChange={() => setSelectedIds(prev => allVisibleSelected
+                          ? prev.filter(id => !visibleIds.includes(id))
+                          : [...new Set([...prev, ...visibleIds])])} />
                     </th>}
                     <th style={{ padding: '8px 12px', fontSize: '0.68rem', color: 'var(--color-text-muted)', fontWeight: 700, textAlign: 'left', background: 'var(--color-bg)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Name</th>
                     <th style={{ padding: '8px 12px', fontSize: '0.68rem', color: 'var(--color-text-muted)', fontWeight: 700, textAlign: 'left', background: 'var(--color-bg)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Grade</th>
@@ -633,7 +650,7 @@ function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmi
                       return (
                         <tr key={s._id} style={{ borderTop: '1px solid var(--color-border-light)', background: selectedIds.includes(s._id) ? 'rgba(26,47,94,0.04)' : undefined }}>
                           {isAdmin && <td style={{ padding: '8px 12px' }}>
-                            <input type="checkbox" checked={selectedIds.includes(s._id)} onChange={() => toggleId(s._id)} />
+                            <input type="checkbox" aria-label={`Select ${s.name}`} checked={selectedIds.includes(s._id)} onChange={() => toggleId(s._id)} />
                           </td>}
                           <td style={{ padding: '8px 12px', fontWeight: 500, fontSize: '0.82rem' }}>
                             {s.name}
@@ -642,7 +659,7 @@ function ClassRosterView({ classes, students, onAllocate, onBulkAllocate, isAdmi
                           <td style={{ padding: '8px 12px', fontSize: '0.78rem', color: 'var(--color-text-secondary)' }}>{gradeLabel(s.grade)}</td>
                           {isAdmin && (
                             <td style={{ padding: '8px 12px' }}>
-                              <button onClick={() => onAllocate(s, selectedClassId)}
+                              <button disabled={saving || !selectedClass} aria-label={`Assign ${s.name} to ${selectedClass?.name}`} onClick={() => onAllocate(s, selectedClassId)}
                                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-primary)', padding: 4 }}
                                 title="Add to this class">
                                 <ArrowRight size={13} />
@@ -687,7 +704,7 @@ export default function StudentsPage() {
   const [bulkAllocateStudents, setBulkAllocateStudents] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['students', archived, page, search, filterGrade, filterCategory, filterClass, vbsYear],
     queryFn: () => studentsAPI.getAll({
       page, limit: 50, search, grade: filterGrade,
@@ -698,14 +715,21 @@ export default function StudentsPage() {
     enabled: !!vbsYear,
   });
 
-  const { data: allStudentsData } = useQuery({
+  const { data: allStudentsData, isLoading: rosterLoading, isError: rosterError, refetch: retryRoster } = useQuery({
     queryKey: ['all-students-allocation', vbsYear],
-    queryFn: () => studentsAPI.getAll({ limit: 500, vbsYear }),
-    select: d => d.data?.data || [],
+    queryFn: async () => {
+      const { data: first } = await studentsAPI.getAll({ limit: 500, vbsYear });
+      const roster = [...first.data];
+      for (let page = 2; page <= first.pages; page++) {
+        const response = await studentsAPI.getAll({ limit: 500, page, vbsYear });
+        roster.push(...response.data.data);
+      }
+      return roster;
+    },
     enabled: viewMode === 'allocation' && isAdmin && !!vbsYear,
   });
 
-  const { data: classesData } = useQuery({
+  const { data: classesData, isLoading: classesLoading, isError: classesError, refetch: retryClasses } = useQuery({
     queryKey: ['classes', vbsYear],
     queryFn: () => classesAPI.getAll({ year: vbsYear }),
     select: d => d.data?.data || [],
@@ -884,7 +908,15 @@ export default function StudentsPage() {
 
       {/* Allocation View */}
       {viewMode === 'allocation' && isAdmin && (
-        <ClassRosterView
+        rosterLoading || classesLoading ? <div role="status" className="loading-center">Loading class lists…</div>
+        : rosterError || classesError ? (
+          <div role="alert" className="card empty-state">
+            <p>Couldn’t load the class lists.</p>
+            <button className="btn btn-secondary" onClick={() => { retryRoster(); retryClasses(); }}>Try again</button>
+          </div>
+        ) : <ClassRosterView
+          key={vbsYear}
+          saving={allocateMut.isPending || bulkAllocateMut.isPending}
           classes={classes}
           students={allStudentsData || []}
           onAllocate={(student, classId) => {
@@ -951,7 +983,12 @@ export default function StudentsPage() {
 
           {/* Table */}
           <div className="card">
-            {isLoading ? (
+            {isError ? (
+              <div role="alert" className="empty-state">
+                <p>Couldn’t load students.</p>
+                <button className="btn btn-secondary" onClick={() => refetch()}>Try again</button>
+              </div>
+            ) : isLoading ? (
               <div className="loading-center"><div className="spinner" /></div>
             ) : students.length === 0 ? (
               <div className="empty-state">
@@ -965,7 +1002,7 @@ export default function StudentsPage() {
                   <table>
                     <thead>
                       <tr>
-                        {isAdmin && !archived && <th style={{ width: 36 }}><input type="checkbox" checked={selectedIds.length === students.length && students.length > 0} onChange={toggleAll} /></th>}
+                        {isAdmin && !archived && <th style={{ width: 36 }}><input type="checkbox" aria-label="Select students on this page" checked={selectedIds.length === students.length && students.length > 0} onChange={toggleAll} /></th>}
                         <th>Student ID</th>
                         <th>Name</th>
                         <th>Grade</th>
@@ -982,7 +1019,7 @@ export default function StudentsPage() {
                         {students.map(s => (
                           <motion.tr key={s._id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} layout>
                             {isAdmin && !archived && (
-                              <td><input type="checkbox" checked={selectedIds.includes(s._id)} onChange={() => toggleSelect(s._id)} /></td>
+                              <td><input type="checkbox" aria-label={`Select ${s.name}`} checked={selectedIds.includes(s._id)} onChange={() => toggleSelect(s._id)} /></td>
                             )}
                             <td><span className="code">{s.studentId || '—'}</span></td>
                             <td>

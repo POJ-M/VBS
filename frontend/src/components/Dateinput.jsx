@@ -73,6 +73,7 @@ export default function DateInput({
   const [viewYear, setViewYear] = useState((selected || today).getFullYear());
   const [viewMonth, setViewMonth] = useState((selected || today).getMonth());
   const containerRef = useRef(null);
+  const trigger = useRef(null);
 
   const minDate = min ? isoToLocal(min) : null;
   const maxDate = max ? isoToLocal(max) : null;
@@ -122,6 +123,7 @@ export default function DateInput({
 
   const selectDate = (date) => {
     if (isDisabled(date)) return;
+    trigger.current?.focus();
     onChange(toISO(date));
     setOpen(false);
   };
@@ -141,7 +143,13 @@ export default function DateInput({
     cells.some(d => d && isInVBSRange(d, vbsStartDate, vbsEndDate));
 
   return (
-    <div ref={containerRef} style={{ position: 'relative', ...style }}>
+    <div ref={containerRef} onKeyDown={event => {
+      if (open && event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }} style={{ position: 'relative', ...style }}>
       {label && (
         <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text)', marginBottom: 5 }}>
           {label}
@@ -150,34 +158,36 @@ export default function DateInput({
         </label>
       )}
 
-      <button type="button" onClick={() => !disabled && setOpen(!open)}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 9,
-          width: '100%', padding: '8px 12px',
-          border: `1.5px solid ${error ? 'var(--color-danger)' : open ? 'var(--color-primary-light)' : 'var(--color-border)'}`,
-          borderRadius: 'var(--radius-md)', background: disabled ? 'var(--color-bg)' : 'var(--color-surface)',
-          cursor: disabled ? 'not-allowed' : 'pointer', fontFamily: 'var(--font-sans)',
-          fontSize: '0.85rem', textAlign: 'left',
-          boxShadow: open ? '0 0 0 3px rgba(42,74,142,0.1)' : 'none',
-          transition: 'border-color 0.2s, box-shadow 0.2s',
-          opacity: disabled ? 0.6 : 1,
-        }}>
-        <Calendar size={15} color={selected ? 'var(--color-primary)' : 'var(--color-text-muted)'} style={{ flexShrink: 0 }} />
-        <span style={{ flex: 1, color: selected ? 'var(--color-text)' : 'var(--color-text-muted)', fontWeight: selected ? 500 : 400 }}>
-          {displayValue || placeholder}
-        </span>
+      <div className="date-control">
+        <button type="button" ref={trigger} disabled={disabled} aria-expanded={open}
+          aria-label={`${label || 'Date'}, ${displayValue || placeholder}`}
+          onClick={() => setOpen(!open)}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 9,
+            width: '100%', padding: selected && !disabled ? '8px 40px 8px 12px' : '8px 12px',
+            border: `1.5px solid ${error ? 'var(--color-danger)' : open ? 'var(--color-primary-light)' : 'var(--color-border)'}`,
+            borderRadius: 'var(--radius-md)', background: disabled ? 'var(--color-bg)' : 'var(--color-surface)',
+            cursor: disabled ? 'not-allowed' : 'pointer', fontFamily: 'var(--font-sans)',
+            fontSize: '0.85rem', textAlign: 'left',
+            boxShadow: open ? '0 0 0 3px rgba(42,74,142,0.1)' : 'none',
+            transition: 'border-color 0.2s, box-shadow 0.2s',
+            opacity: disabled ? 0.6 : 1,
+          }}>
+          <Calendar size={15} color={selected ? 'var(--color-primary)' : 'var(--color-text-muted)'} style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1, color: selected ? 'var(--color-text)' : 'var(--color-text-muted)', fontWeight: selected ? 500 : 400 }}>
+            {displayValue || placeholder}
+          </span>
+        </button>
         {selected && !disabled && (
-          <button type="button" onClick={(e) => { e.stopPropagation(); onChange(''); }}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', padding: '2px', display: 'flex', borderRadius: 4, fontSize: '1rem', lineHeight: 1 }}>
-            ×
-          </button>
+          <button type="button" className="date-clear" aria-label={`Clear ${label || 'date'}`}
+            onClick={() => { setOpen(false); trigger.current?.focus(); onChange(''); }}>×</button>
         )}
-      </button>
+      </div>
 
       {error && <div style={{ fontSize: '0.73rem', color: 'var(--color-danger)', marginTop: 4 }}>{error}</div>}
 
       {open && (
-        <div style={{
+        <div className="date-calendar" style={{
           position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 500,
           background: 'white', border: '1px solid var(--color-border)',
           borderRadius: 14, boxShadow: 'var(--shadow-xl)', width: 300, overflow: 'hidden',
@@ -201,14 +211,14 @@ export default function DateInput({
 
           {/* Header */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: showVBSDays && hasVBSDaysInView ? '#1e3a8a' : 'var(--color-primary)', color: 'white' }}>
-            <button type="button" onClick={prevMonth}
+            <button type="button" aria-label="Previous month" onClick={prevMonth}
               style={{ background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
               <ChevronLeft size={15} />
             </button>
             <div style={{ fontWeight: 700, fontSize: '0.88rem', textAlign: 'center' }}>
               {MONTHS[viewMonth]} {viewYear}
             </div>
-            <button type="button" onClick={nextMonth}
+            <button type="button" aria-label="Next month" onClick={nextMonth}
               style={{ background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
               <ChevronRight size={15} />
             </button>
@@ -256,6 +266,8 @@ export default function DateInput({
                 <button
                   type="button"
                   key={i}
+                  aria-label={toISO(date)}
+                  aria-pressed={isSelected}
                   onClick={() => selectDate(date)}
                   disabled={isDisabledDay}
                   title={isVBSDay && dayNum ? `VBS Day ${dayNum}` : undefined}

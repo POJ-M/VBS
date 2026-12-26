@@ -31,13 +31,6 @@
     padding: 16px 14px;
   }
 
-  /* On mobile, cards with date inputs should allow calendar overflow */
-  .card,
-  .form-group,
-  [style*="overflow: hidden"] {
-    overflow: visible !important;
-  }
-
   /* Tab bars scroll horizontally on mobile */
   .tab-bar, [class*="tab-"] {
     flex-wrap: nowrap;
@@ -115,3 +108,106 @@
 .rate-pill.high { background: #dcfce7; color: #15803d; }
 .rate-pill.mid  { background: #fef9c3; color: #a16207; }
 .rate-pill.low  { background: #fee2e2; color: #b91c1c; }
+
+/* Workspace and keyboard navigation */
+@media screen {
+  .app-layout { height: 100vh; height: 100dvh; min-height: 0; }
+  .app-header { flex: none; }
+  .page-content { margin-inline: auto; scroll-padding-block: 1rem; }
+  .page-header > * { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .page-header > div, .form-grid > *, .grid-2 > *, .grid-3 > *, .grid-4 > * { min-width: 0; }
+  .profile-link { background: none; border: 0; text-align: left; font-family: inherit; }
+  .profile-link span { max-width: 15vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .year-picker > button { white-space: nowrap; min-height: 40px; }
+  .year-picker > div { max-height: 65dvh; overflow-y: auto !important; max-width: 85vw; }
+  .app-layout :is(button, a, input, select, textarea):focus-visible,
+  dialog :focus-visible { outline: 3px solid #3578db !important; outline-offset: 2px; }
+  .pagination-bar, .pagination-bar > div { flex-wrap: wrap; }
+  .modal-footer { flex-wrap: wrap; z-index: 2; }
+  .dialog-surface { width: 100%; height: 100%; max-width: none; max-height: none; border: 0; color: inherit; }
+  .dialog-surface::backdrop { background: transparent; }
+  .modal { overscroll-behavior: contain; scroll-padding-block: 80px; }
+  .modal-header button { min-width: 40px; min-height: 40px; justify-content: center; }
+  .attendance-navigation { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+  .attendance-navigation label, .roster-picker { display: none; }
+  .roster { display: grid; grid-template-columns: 220px minmax(0,1fr); gap: 16px; height: 68vh; }
+  .roster-class-list { overflow: auto !important; }
+  .roster-lists { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; flex: 1; min-height: 0; }
+  .roster-lists > .card { min-width: 0; min-height: 0; overflow: hidden !important; }
+  .roster-lists td { white-space: normal; overflow-wrap: anywhere; }
+  .roster-lists input[type=checkbox] { width: 20px; height: 20px; }
+  .roster-lists td button { min-width: 40px; min-height: 40px; border-radius: 8px; background: var(--color-bg) !important; }
+  .staff-person button[aria-pressed] { min-height: 38px; }
+  .staff-person button[aria-pressed=false] { color: var(--color-text-secondary) !important; }
+  .staff-person button[aria-pressed=true] { box-shadow: inset 0 0 0 1px currentColor; }
+}
+@media screen and (max-width: 1240px) {
+  .roster { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); height: 72dvh; }
+  .roster-class-list { display: none; }
+  .roster-picker, .attendance-navigation label { display: grid; gap: 6px; width: 100%; margin: 0; }
+  .attendance-navigation > button { display: none; }
+}
+@media screen and (max-width: 767px) {
+  .app-header { gap: 4px !important; padding-inline: 62px 10px !important; }
+  .app-header h1 { font-size: .94rem !important; }
+  .year-picker > button { padding-inline: 8px !important; gap: 3px !important; }
+  .year-picker > button > svg:first-child { display: none; }
+  .year-picker > div { position: fixed !important; top: 66px !important; right: 12px !important; }
+  .dashboard-stats.grid-4 { grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 10px; }
+  .dashboard-stats .stat-card { padding: 14px; position: relative; }
+  .dashboard-stats .stat-card > div { margin: 0 !important; }
+  .dashboard-stats .stat-label { letter-spacing: .015em; font-size: .68rem; }
+  .dashboard-stats .stat-icon { position: absolute; top: 39px; right: 10px; width: 26px; height: 26px; }
+  .dashboard-stats .stat-icon svg { width: 16px; }
+  .dashboard-categories { grid-template-columns: 1fr !important; }
+  .modal-body, .modal-header, .modal-footer { padding: 14px; }
+  .modal-footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .modal-overlay .modal { max-height: 94dvh !important; }
+  .page-content :is(.btn, .form-input), .modal :is(.btn, .form-input), #mobile-nav nav a { min-height: 44px; }
+  .page-content :is(input, select, textarea):focus { font-size: 16px !important; }
+  .roster { height: auto; }
+  .roster-lists { grid-template-columns: minmax(0,1fr); }
+  .roster-lists > .card { max-height: 60dvh; }
+  .roster-lists > .card:last-child { grid-row: 1; }
+  .roster-lists :is(th,td) { padding: 7px !important; }
+  .staff-marks, .staff-marks tbody, .staff-marks tr, .staff-marks td { display: block; }
+  .staff-marks thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .staff-person { padding: 10px 12px; overflow-wrap: anywhere; }
+  .staff-person td { padding: 4px 0 !important; }
+  .staff-person td:nth-child(3) > div { display: grid !important; grid-template-columns: 1fr 1fr; }
+  .staff-person button { min-height: 44px !important; font-size: .82rem !important; }
+  .staff-person button[aria-expanded] { width: 100%; justify-content: center; }
+}
+@media screen and (max-width: 480px) {
+  .year-picker > button span { display: none; }
+  .app-header h1 { white-space: normal !important; line-height: 1.15; font-size: .82rem !important; }
+  .page-header { gap: 12px; margin-bottom: 16px; }
+  .pagination-bar { padding: 12px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-layout *, .modal-overlay * { transition-duration: 0s !important; scroll-behavior: auto !important; }
+}
+
+.student-marks button[aria-pressed] { min-height: 44px; white-space: nowrap; }
+@media screen and (max-width: 640px) {
+  .student-marks, .student-marks tbody { display: block; }
+  .student-marks thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .student-marks tr { display: grid; grid-template-columns: auto minmax(0,1fr) auto; padding: 10px; gap: 6px; align-items: center; border-bottom: 1px solid var(--color-border); }
+  .student-marks td { padding: 2px; border: none; white-space: normal; overflow-wrap: anywhere; }
+  .student-marks.with-id td:nth-child(2) { grid-column: 1 / -1; grid-row: 1; }
+  .student-marks td:last-child { grid-column: 1 / -1; }
+  .student-marks button[aria-pressed] { flex: 1; }
+  .student-marks button[aria-pressed=true] { box-shadow: inset 0 0 0 2px #172554; }
+  .year-picker[data-live=true] > button::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #16803d; }
+}
+
+.date-control { position: relative; }
+.date-control > button:first-child { min-height: 44px; }
+.date-clear {
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  width: 38px; height: 38px; border: none; background: transparent;
+  color: var(--color-text-secondary); font-size: 1.2rem; cursor: pointer;
+}
+@media screen and (max-width: 767px) {
+  .date-calendar { position: static !important; max-width: 100%; margin-top: 6px; }
+}
