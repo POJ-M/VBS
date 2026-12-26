@@ -137,6 +137,10 @@ const createStudent = async (req, res, next) => {
     const settings = await Settings.findOne({ isActive: true });
     if (!settings) return res.status(400).json({ success: false, message: 'No active VBS year configured' });
 
+    if (req.body.vbsYear !== undefined && Number(req.body.vbsYear) !== settings.year) {
+      return res.status(409).json({ success: false, message: 'Select the active VBS year and try again' });
+    }
+
     const studentData = { ...buildStudentData(req.body), vbsYear: settings.year, createdBy: req.user._id };
 
     if (req.user.role === 'editor') {
@@ -254,125 +258,16 @@ const bulkAllocate = async (req, res, next) => {
 const getStagingStudents = async (req, res, next) => {
   try {
     const filter = {};
+    if (req.query.vbsYear) filter.vbsYear = Number(req.query.vbsYear);
     if (req.user.role === 'editor') filter.createdBy = req.user._id;
     const students = await StagingStudent.find(filter).populate('createdBy', 'name userID').sort({ createdAt: -1 });
     res.json({ success: true, count: students.length, data: students });
   } catch (err) { next(err); }
 };
 
-const approveStagedStudent = async (req, res, next) => {
-  try {
-    const staged = await StagingStudent.findById(req.params.id).populate('createdBy');
-    if (!staged) return res.status(404).json({ success: false, message: 'Staged student not found' });
-
-    const settings = await Settings.findOne({ isActive: true });
-    if (!settings) return res.status(400).json({ success: false, message: 'No active VBS year' });
-
-    const overrides = req.body || {};
-    const finalGrade = overrides.grade || staged.grade;
-    const finalCategory = GRADE_TO_CATEGORY[finalGrade];
-
-    // Duplicate check
-    const nameToCheck = overrides.name || staged.name;
-    const existing = await Student.findOne({
-      name: { $regex: `^${literal(nameToCheck.trim())}$`, $options: 'i' },
-      contactNumber: staged.contactNumber,
-      vbsYear: settings.year,
-    });
-    if (existing) {
-      return res.status(400).json({
-        success: false,
-        message: `Possible duplicate: "${existing.name}" (${existing.studentId}) already exists.`,
-        data: { existingStudentId: existing.studentId }
-      });
-    }
-
-    const studentId = await generateStudentId(finalGrade, settings.year);
-    const sameAsContact = overrides.sameAsContact ?? staged.sameAsContact;
-
-    const student = await Student.create({
-      studentId,
-      name: overrides.name || staged.name,
-      gender: overrides.gender || staged.gender,
-      grade: finalGrade,
-      category: finalCategory,
-      religion: overrides.religion || staged.religion,
-      christianDenomination: (overrides.religion || staged.religion) === 'Christian'
-        ? (overrides.christianDenomination || staged.christianDenomination) : undefined,
-      contactNumber: overrides.contactNumber || staged.contactNumber,
-      sameAsContact,
-      whatsappNumber: sameAsContact
-        ? (overrides.contactNumber || staged.contactNumber)
-        : (overrides.whatsappNumber || staged.whatsappNumber),
-      parentName: overrides.parentName || staged.parentName,
-      village: overrides.village || staged.village,
-      schoolName: overrides.schoolName || staged.schoolName,
-      vbsYear: settings.year,
-      createdBy: staged.createdBy._id,
-      approvedBy: req.user._id,
-      approvedAt: new Date(),
-    });
-
-    const { notifyEntryApproved } = require('../services/notificationService');
-    await notifyEntryApproved(staged.createdBy._id, 'student', staged.name);
-    await StagingStudent.findByIdAndDelete(req.params.id);
-
-    res.status(201).json({ success: true, message: `Student approved. ID: ${studentId}`, data: student });
-  } catch (err) { next(err); }
-};
-
-const rejectStagedStudent = async (req, res, next) => {
-  try {
-    const { reason } = req.body;
-    if (!reason) return res.status(400).json({ success: false, message: 'Rejection reason is required' });
-    const staged = await StagingStudent.findById(req.params.id).populate('createdBy');
-    if (!staged) return res.status(404).json({ success: false, message: 'Staged student not found' });
-    const { notifyEntryRejected } = require('../services/notificationService');
-    await notifyEntryRejected(staged.createdBy._id, 'student', staged.name, reason);
-    await StagingStudent.findByIdAndDelete(req.params.id);
-    res.json({ success: true, message: 'Student entry rejected' });
-  } catch (err) { next(err); }
-};
-
-const bulkApproveStagedStudents = async (req, res, next) => {
-  try {
-    const { ids } = req.body;
-    if (!ids?.length) return res.status(400).json({ success: false, message: 'No IDs provided' });
-    const settings = await Settings.findOne({ isActive: true });
-    if (!settings) return res.status(400).json({ success: false, message: 'No active VBS year' });
-
-    const results = { approved: [], failed: [] };
-    const { notifyEntryApproved } = require('../services/notificationService');
-
-    for (const id of ids) {
-      try {
-        const staged = await StagingStudent.findById(id).populate('createdBy');
-        if (!staged) { results.failed.push({ id, reason: 'Not found' }); continue; }
-        const finalCategory = GRADE_TO_CATEGORY[staged.grade];
-        const studentId = await generateStudentId(staged.grade, settings.year);
-        const student = await Student.create({
-          studentId, name: staged.name, gender: staged.gender,
-          grade: staged.grade, category: finalCategory,
-          religion: staged.religion, christianDenomination: staged.christianDenomination,
-          contactNumber: staged.contactNumber, sameAsContact: staged.sameAsContact,
-          whatsappNumber: staged.whatsappNumber, parentName: staged.parentName,
-          village: staged.village, schoolName: staged.schoolName,
-          vbsYear: settings.year, createdBy: staged.createdBy._id,
-          approvedBy: req.user._id, approvedAt: new Date(),
-        });
-        await notifyEntryApproved(staged.createdBy._id, 'student', staged.name);
-        await StagingStudent.findByIdAndDelete(id);
-        results.approved.push({ id, studentId, name: student.name });
-      } catch (e) { results.failed.push({ id, reason: e.code === 11000 ? 'Duplicate record' : 'Could not save this record' }); }
-    }
-
-    res.json({
-      success: true,
-      message: `${results.approved.length} approved, ${results.failed.length} failed`,
-      data: results
-    });
-  } catch (err) { next(err); }
-};
+const {
+  approve: approveStagedStudent, reject: rejectStagedStudent, bulk: bulkApproveStagedStudents,
+} = require('../services/approvalService')('student');
 
 module.exports = {
   getStudents, getStudent, createStudent, updateStudent, deleteStudent,

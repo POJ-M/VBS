@@ -24,7 +24,6 @@ export const ActiveYearProvider = ({ children }) => {
   const [allYears, setAllYears] = useState([]);
   // FIX 1: Start loading=true so consumers wait — prevents "no year" flash
   const [loading, setLoading] = useState(true);
-  const prevYearId = useRef(null);
   const fetchedRef = useRef(false);
   const fetchingRef = useRef(false);
 
@@ -39,7 +38,6 @@ export const ActiveYearProvider = ({ children }) => {
 
       if (!years.length) {
         setActiveYearState(null);
-        prevYearId.current = null;
         return;
       }
 
@@ -52,13 +50,8 @@ export const ActiveYearProvider = ({ children }) => {
         chosen = years.find(y => y.isActive) || years[0] || null;
       }
 
-      if (chosen?._id !== prevYearId.current) {
-        setActiveYearState(chosen);
-        prevYearId.current = chosen?._id ?? null;
-        if (chosen) {
-          localStorage.setItem('selectedVbsYear', String(chosen.year));
-        }
-      }
+      setActiveYearState(chosen);
+      if (chosen) localStorage.setItem('selectedVbsYear', String(chosen.year));
     } catch (err) {
       console.error('Failed to fetch VBS years:', err);
     } finally {
@@ -75,7 +68,6 @@ export const ActiveYearProvider = ({ children }) => {
       setActiveYearState(null);
       setAllYears([]);
       setLoading(false);
-      prevYearId.current = null;
       fetchedRef.current = false;
       return;
     }
@@ -88,10 +80,7 @@ export const ActiveYearProvider = ({ children }) => {
   }, [authLoading, user, fetchYears]);
 
   const setActiveYear = useCallback((yearObj) => {
-    const newId = yearObj?._id ?? null;
-    if (newId === prevYearId.current) return;
     setActiveYearState(yearObj);
-    prevYearId.current = newId;
     if (yearObj) {
       localStorage.setItem('selectedVbsYear', String(yearObj.year));
     } else {

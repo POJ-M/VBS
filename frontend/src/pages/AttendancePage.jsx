@@ -692,13 +692,14 @@ function TeacherAttendanceHistory() {
 }
 
 // ─── Staff Attendance Panel ─────────────────────────────────────────
-function StaffAttendancePanel({ type }) {
+function StaffAttendancePanel({ type, vbsYear }) {
   const qc = useQueryClient();
   const [date, setDate] = useState(getTodayIST());
   const [statuses, setStatuses] = useState({});
   const [times, setTimes] = useState({});
   const [remarks, setRemarks] = useState({});
   const [expandedId, setExpandedId] = useState(null);
+  const [failed, setFailed] = useState([]);
   const todayIST  = getTodayIST();
   const isTeacher = type === 'teacher';
 
@@ -715,11 +716,11 @@ function StaffAttendancePanel({ type }) {
   });
 
   const { data: existingRecords } = useQuery({
-    queryKey: [`${type}-attendance-date`, date],
+    queryKey: [`${type}-attendance-date`, date, vbsYear],
     queryFn: () => isTeacher
-      ? attendanceAPI.getTeacherAttendance({ date }).then(r => r.data?.data || [])
-      : attendanceAPI.getVolunteerAttendance({ date }).then(r => r.data?.data || []),
-    select: data => {
+      ? attendanceAPI.getTeacherAttendance({ date, vbsYear }).then(r => r.data?.data || [])
+      : attendanceAPI.getVolunteerAttendance({ date, vbsYear }).then(r => r.data?.data || []),
+    select: useCallback(data => {
       const map = {};
       data.forEach(rec => {
         const id = isTeacher
@@ -728,26 +729,35 @@ function StaffAttendancePanel({ type }) {
         if (id) map[id] = rec;
       });
       return map;
-    }
+    }, [isTeacher])
   });
 
   useEffect(() => {
+    if (failed.length) return;
+    setTimes({});
+    setRemarks({});
     if (existingRecords) {
       const newStatuses = {};
       Object.entries(existingRecords).forEach(([id, rec]) => { newStatuses[id] = rec.status; });
       setStatuses(newStatuses);
     } else { setStatuses({}); }
     setExpandedId(null);
-  }, [existingRecords, date]);
+  }, [existingRecords, date, failed]);
 
   const submitMutation = useMutation({
     mutationFn: (data) => isTeacher
       ? attendanceAPI.submitTeacherAttendance(data)
       : attendanceAPI.submitVolunteerAttendance(data),
     onSuccess: (res) => {
-      qc.invalidateQueries([`${type}-attendance-date`]);
-      const { created, updated } = res.data?.data || {};
-      toast.success(`${(created?.length || 0) + (updated?.length || 0)} records saved`);
+      const { created = [], updated = [], failed: errors = [] } = res.data.data;
+      setFailed(errors);
+      const saved = created.length + updated.length;
+      if (errors.length) {
+        toast.error(`${saved} saved, ${errors.length} unsaved`);
+      } else {
+        qc.invalidateQueries();
+        toast.success(`${saved} records saved`);
+      }
     },
     onError: (err) => toast.error(err.response?.data?.message || 'Failed'),
   });
@@ -766,14 +776,22 @@ function StaffAttendancePanel({ type }) {
   ];
   const OPTIONS = isTeacher ? TEACHER_OPTIONS : VOLUNTEER_OPTIONS;
 
+  const entityList = failed.length
+    ? (entities || []).filter(e => failed.some(row => row[type + 'Id'] === e._id))
+    : entities || [];
+
   const markAll = (status) => {
     const all = {};
-    (entities || []).forEach(e => { all[e._id] = status; });
+    entityList.forEach(e => { all[e._id] = status; });
     setStatuses(all);
   };
 
   const handleSubmit = () => {
-    const recs = (entities || []).filter(e => statuses[e._id]).map(e => ({
+    if (!vbsYear || activeSettings?.year !== vbsYear) {
+      toast.error('Select the active VBS year before marking attendance');
+      return;
+    }
+    const recs = entityList.filter(e => statuses[e._id]).map(e => ({
       [isTeacher ? 'teacherId' : 'volunteerId']: e._id,
       status: statuses[e._id],
       ...(isTeacher && times[e._id]?.arrival   ? { arrivalTime:   times[e._id].arrival }   : {}),
@@ -783,22 +801,33 @@ function StaffAttendancePanel({ type }) {
       ...(remarks[e._id] ? { remarks: remarks[e._id] } : {}),
     }));
     if (!recs.length) { toast.error('Mark at least one person'); return; }
-    submitMutation.mutate({ date, records: recs });
+    submitMutation.mutate({ date, vbsYear, records: recs });
   };
 
   if (isLoading) return <div className="loading-center"><div className="spinner" /></div>;
 
-  const entityList   = entities || [];
-  const markedCount  = Object.keys(statuses).length;
-  const presentCount = Object.values(statuses).filter(s => ['present', 'halfDay'].includes(s)).length;
-  const absentCount  = Object.values(statuses).filter(s => s === 'absent').length;
-  const lateCount    = Object.values(statuses).filter(s => s === 'late').length;
+
+  const visibleStatuses = entityList.map(e => statuses[e._id]).filter(Boolean);
+  const markedCount  = visibleStatuses.length;
+  const presentCount = visibleStatuses.filter(s => ['present', 'halfDay'].includes(s)).length;
+  const absentCount  = visibleStatuses.filter(s => s === 'absent').length;
+  const lateCount    = visibleStatuses.filter(s => s === 'late').length;
 
   return (
     <div>
+      {failed.length > 0 && (
+        <div role="alert" style={{ marginBottom: 12 }}>
+          <strong>Only unsaved entries are shown. Retry after correcting them.</strong>
+          <ul>{failed.map((row, index) => (
+            <li key={index}>{entityList.find(e => e._id === row[type + 'Id'])?.name || 'Unavailable'} — {row.reason}</li>
+          ))}</ul>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setFailed([]); qc.invalidateQueries(); }}
+            disabled={submitMutation.isPending}>Discard unsaved changes and reload</button>
+        </div>
+      )}
       <div style={{ display: 'flex', gap: 10, marginBottom: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <div style={{ flex: '1 1 180px', minWidth: 180 }}>
-          <DateInput label="Date" value={date} onChange={setDate} max={todayIST}
+          <DateInput label="Date" value={date} onChange={value => { if (!submitMutation.isPending) { setFailed([]); setDate(value); } }} max={todayIST}
             vbsStartDate={activeSettings?.dates?.startDate?.slice(0, 10)}
             vbsEndDate={activeSettings?.dates?.endDate?.slice(0, 10)}
             showVBSDays={true} />
@@ -808,8 +837,8 @@ function StaffAttendancePanel({ type }) {
           <button className="btn btn-secondary btn-sm" onClick={() => markAll('absent')}><X size={14} /> All Absent</button>
           <button className="btn btn-ghost btn-sm" onClick={() => setStatuses({})}><RefreshCw size={14} /> Clear</button>
         </div>
-        <button className="btn btn-primary btn-sm" onClick={handleSubmit} disabled={submitMutation.isPending} style={{ marginLeft: 'auto', marginBottom: 1 }}>
-          {submitMutation.isPending ? <><div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Saving...</> : <><Save size={14} /> Save</>}
+        <button className="btn btn-primary btn-sm" onClick={handleSubmit} disabled={submitMutation.isPending || (failed.length > 0 && markedCount !== failed.length)} style={{ marginLeft: 'auto', marginBottom: 1 }}>
+          {submitMutation.isPending ? <><div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Saving...</> : <><Save size={14} /> {failed.length ? 'Retry unsaved' : 'Save'}</>}
         </button>
       </div>
 
@@ -971,10 +1000,10 @@ function StaffAttendancePanel({ type }) {
           <button className="btn btn-secondary" onClick={() => setStatuses({})}>
             <RefreshCw size={14} /> Reset
           </button>
-          <button className="btn btn-primary" onClick={handleSubmit} disabled={submitMutation.isPending}>
+          <button className="btn btn-primary" onClick={handleSubmit} disabled={submitMutation.isPending || (failed.length > 0 && markedCount !== failed.length)}>
             {submitMutation.isPending
               ? <><div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Saving...</>
-              : <><Save size={14} /> Save {markedCount > 0 ? `(${markedCount})` : 'All'}</>}
+              : <><Save size={14} /> {failed.length ? 'Retry unsaved' : 'Save'} {markedCount > 0 ? `(${markedCount})` : 'All'}</>}
           </button>
         </div>
       )}
@@ -1869,6 +1898,7 @@ function EditorStudentAttendance() {
 
 // ─── MAIN ATTENDANCE PAGE ──────────────────────────────────────────
 export default function AttendancePage({ initialTab }) {
+  const { vbsYear } = useActiveYear();
   const { user } = useAuth();
 
   const { data: activeSettings } = useQuery({
@@ -1955,8 +1985,8 @@ export default function AttendancePage({ initialTab }) {
 
       {activeTab === 'manage'         && <AdminStudentAttendance />}
       {activeTab === 'submit-behalf'  && <AdminSubmitOnBehalf />}
-      {activeTab === 'teachers'       && <StaffAttendancePanel type="teacher" />}
-      {activeTab === 'volunteers'     && <StaffAttendancePanel type="volunteer" />}
+      {activeTab === 'teachers'       && <StaffAttendancePanel key={vbsYear} vbsYear={vbsYear} type="teacher" />}
+      {activeTab === 'volunteers'     && <StaffAttendancePanel key={vbsYear} vbsYear={vbsYear} type="volunteer" />}
       {activeTab === 'teacher-records'  && <TeacherAttendanceRecords />}
       {activeTab === 'volunteer-records' && <VolunteerAttendanceRecords />}
 
